@@ -56,6 +56,12 @@ VARIAVEIS = {
     "data_hoje": ("Data de hoje (dd/mm/aaaa)", "sistema"), "data_extenso": ("Data por extenso", "sistema"),
     "poderes": ("Poderes outorgados", "manual"), "objeto": ("Objeto", "manual"),
     "condicoes_pagamento": ("Condições de pagamento", "manual"), "valor_honorarios": ("Valor dos honorários", "manual"),
+    # Campos de texto das minutas de peça (preenchidos por você ao gerar).
+    "manifestacao": ("Manifestação", "manual"), "sintese": ("Síntese do processo", "manual"),
+    "preliminares": ("Preliminares", "manual"), "merito": ("Mérito", "manual"), "razoes": ("Razões", "manual"),
+    "pedidos": ("Outros pedidos (opcional)", "manual"), "preparo": ("Preparo (guia anexa ou gratuidade)", "manual"),
+    "parte_contraria": ("Parte contrária", "manual"),
+    "advogado_nome": ("Nome do advogado", "manual"), "advogado_oab": ("OAB do advogado (ex.: 123456/SP)", "manual"),
     # Vêm da publicação do DJEN quando a minuta nasce dela ("Gerar minuta").
     "publicacao_data": ("Data da publicação", "publicacao"), "publicacao_tipo": ("Tipo da comunicação", "publicacao"),
     "publicacao_orgao": ("Órgão da publicação", "publicacao"), "publicacao_classe": ("Classe da publicação", "publicacao"),

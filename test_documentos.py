@@ -161,6 +161,23 @@ class TestDocumentos(unittest.TestCase):
         pronto = documentos.preencher(s.getvalue(), {"enderecamento": "1ª Vara da Comarca de Santos"})
         self.assertIn("AO JUÍZO DA 1ª Vara da Comarca de Santos. Processo 1ª Vara da Comarca de Santos.", _texto(pronto))
 
+    def test_modelos_de_peca_de_exemplo(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("gerar_modelos_pecas", Path(__file__).parent / "scripts" / "gerar_modelos_pecas.py")
+        modulo = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(modulo)
+        with tempfile.TemporaryDirectory() as pasta:
+            arquivos = modulo.gerar(Path(pasta))
+            self.assertEqual(len(arquivos), 5)
+            for arquivo in arquivos:
+                docx = arquivo.read_bytes()
+                campos = documentos.validar_docx(docx)
+                desconhecidos = [c for c in campos if c not in documentos.VARIAVEIS]
+                self.assertEqual(desconhecidos, [], arquivo.name)  # todo campo aparece no catálogo, com rótulo
+                self.assertIn("enderecamento", campos, arquivo.name)
+                pronto = documentos.preencher(docx, {c: "x" for c in campos})
+                self.assertNotIn("{{", _texto(pronto), arquivo.name)
+
     def test_migracao_da_origem_da_publicacao(self):
         import sqlite3
         with tempfile.TemporaryDirectory() as pasta:
