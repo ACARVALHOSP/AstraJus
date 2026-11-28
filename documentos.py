@@ -13,6 +13,7 @@ import shutil
 import sqlite3
 import subprocess
 import tempfile
+import unicodedata
 import zipfile
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -24,7 +25,13 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 
 MAX_DOCX = 5 * 1024 * 1024
 TIPOS = ("procuracao", "contrato", "peca", "outro")  # peca = minuta de petição: sai só em DOCX, para editar no Word
-PADRAO = re.compile(r"\{\{\s*([a-z0-9_]+)\s*\}\}")
+PADRAO = re.compile(r"\{\{\s*([A-Za-zÀ-ÿ0-9_]+)\s*\}\}")
+
+
+def _chave(nome: str) -> str:
+    """{{Endereçamento}} e {{enderecamento}} são o mesmo campo: sem acento e em minúsculas."""
+    return unicodedata.normalize("NFD", nome).encode("ascii", "ignore").decode().lower()
+
 _CONTROLE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 HOSTS = {"producao": "https://api.zapsign.com.br", "sandbox": "https://sandbox.api.zapsign.com.br"}
 MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"]
@@ -54,7 +61,8 @@ VARIAVEIS = {
     "publicacao_orgao": ("Órgão da publicação", "publicacao"), "publicacao_classe": ("Classe da publicação", "publicacao"),
     "publicacao_texto": ("Texto da publicação", "publicacao"),
     "processo_numero": ("Número do processo (CNJ)", "publicacao"), "processo_vara": ("Vara ou órgão julgador", "publicacao"),
-    "tribunal": ("Tribunal", "publicacao"), "prazo_nome": ("Prazo que a publicação abre (sugerido)", "publicacao"),
+    "tribunal": ("Tribunal", "publicacao"),
+    "enderecamento": ("Endereçamento (órgão julgador + comarca)", "publicacao"), "prazo_nome": ("Prazo que a publicação abre (sugerido)", "publicacao"),
     "prazo_final": ("Fim do prazo", "publicacao"), "cliente_polo": ("Polo do cliente no processo", "publicacao"),
 }
 
@@ -76,7 +84,7 @@ PODERES = [
 def extrair_variaveis(docx: bytes) -> list[str]:
     achadas: list[str] = []
     for paragrafo in _paragrafos(_abrir(docx)):
-        for nome in PADRAO.findall("".join(r.text for r in paragrafo.runs)):
+        for nome in map(_chave, PADRAO.findall("".join(r.text for r in paragrafo.runs))):
             if nome not in achadas:
                 achadas.append(nome)
     return achadas
@@ -156,7 +164,7 @@ def preencher(docx: bytes, valores: dict) -> bytes:
         texto = "".join(r.text for r in runs)
         for achado in reversed(list(PADRAO.finditer(texto))):
             inicio, fim = achado.span()
-            novo = limpos.get(achado.group(1), "________")
+            novo = limpos.get(_chave(achado.group(1)), "________")
             posicao, primeiro = 0, True
             for run in runs:
                 trecho = run.text
@@ -228,6 +236,19 @@ def _data_br(texto) -> str:
     return f"{m[3]}/{m[2]}/{m[1]}" if m else ""
 
 
+def enderecamento(orgao, comarca) -> str:
+    """"1ª Vara Cível da Comarca de São Paulo": órgão julgador + comarca. Não repete a comarca que o próprio
+    nome do órgão já traz; com um só dado, devolve só ele."""
+    orgao, comarca = str(orgao or "").strip(), str(comarca or "").strip()
+    if not comarca or re.search("comarca", orgao, re.I):
+        return orgao
+    if not re.match("comarca|foro", comarca, re.I):
+        comarca = "Comarca de " + comarca
+    if not orgao:
+        return comarca
+    return f"{orgao} {'do' if comarca.lower().startswith('foro') else 'da'} {comarca}"
+
+
 def valores_da_publicacao(publicacao: dict, caso: dict | None = None, capa: dict | None = None,
                           atividades: list[dict] | None = None, cliente_id: str | None = None,
                           triagem: dict | None = None) -> dict:
@@ -244,6 +265,8 @@ def valores_da_publicacao(publicacao: dict, caso: dict | None = None, capa: dict
         "processo_numero": dados.get("numeroprocessocommascara") or publicacao.get("numero_processo"),
         "processo_vara": (capa or {}).get("orgao_julgador") or dados.get("nomeOrgao"),
         "tribunal": dados.get("siglaTribunal"),
+        "enderecamento": enderecamento((capa or {}).get("orgao_julgador") or dados.get("nomeOrgao"),
+                                       (caso or {}).get("foro") or (capa or {}).get("cidade")),
     }
     # Prazo: a atividade do tipo "prazo" criada a partir desta publicação (a mais próxima de hoje em diante).
     hoje = datetime.now(timezone.utc).strftime("%Y-%m-%d")
