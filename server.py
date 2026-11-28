@@ -57,6 +57,7 @@ import notificacoes
 import regras_prazo
 import horas
 import documentos
+import prazos_contraprova
 import contratos_honorarios
 import monitoramento_runtime
 import db as _db
@@ -4602,6 +4603,9 @@ class _AutenticacaoBearer:
         if caminho.startswith("/casos/") and self.gestao is not None:
             await self._caso_detalhe(scope, receive, send, caminho[len("/casos/"):])
             return
+        if caminho == "/atividades/contraprova" and self.gestao is not None:
+            await self._contraprova_prazos(scope, send)
+            return
         if caminho == "/atividades" and self.gestao is not None:
             await self._atividades_globais(scope, send)
             return
@@ -5468,6 +5472,38 @@ class _AutenticacaoBearer:
                 log.warning("ZapSign: não baixou o PDF assinado de %s", zap.get("token"))
         repo.aplicar_estado(zap["token"], status, documentos.signatarios_do_retorno(zap), assinado)
         return status
+
+    async def _contraprova_prazos(self, scope, send) -> None:
+        """GET /atividades/contraprova?ids=1,2,3: segunda contagem dos prazos (até 100), por atividade.
+        Conferência auxiliar: confere, divergência, pendente, sem memória ou sem calendário."""
+        if scope.get("method") != "GET":
+            await _responder(send, 405, b"Metodo nao permitido")
+            return
+        bruto = (dict(_query(scope)).get("ids") or "").strip()
+        try:
+            ids = [int(i) for i in bruto.split(",") if i.strip()]
+        except ValueError:
+            ids = []
+        if not ids or len(ids) > 100:
+            await _json(send, 400, _erro("Informe de 1 a 100 ids de atividades, separados por vírgula."))
+            return
+        calendarios: dict = {}  # evita repetir a mesma consulta de feriados dentro do pedido
+
+        async def feriados(municipio, ano, tribunal):
+            chave = (municipio, ano, tribunal)
+            if chave not in calendarios:
+                calendarios[chave] = await buscar_feriados_forenses(municipio, ano, tribunal)
+            return calendarios[chave]
+
+        resultado = {}
+        for atividade in self.gestao.atividades_por_ids(ids):
+            try:
+                resultado[str(atividade["id"])] = await prazos_contraprova.verificar(atividade, feriados)
+            except Exception:  # uma atividade com dado estranho não derruba a lista
+                log.exception("Contraprova do prazo %s falhou", atividade.get("id"))
+                resultado[str(atividade["id"])] = {"atividade_id": atividade["id"], "veredito": "sem_calendario", "ressalvas": [],
+                                                   "mensagem": "Não foi possível conferir agora: calendário indisponível."}
+        await _json(send, 200, {"contraprovas": resultado})
 
     def _publicacao_da_minuta(self, hash_publicacao):
         """Publicação de origem da minuta (ou None); hash informado e inexistente vira 404."""

@@ -21,6 +21,8 @@ import {
 } from './home/dados'
 import Escritorio from './home/Escritorio'
 import FaixaAtencao from './home/FaixaAtencao'
+import { SeloContraprova } from './atividades/contraprova'
+import { useContraprovas } from './atividades/useContraprovas'
 import type { ResumoInadimplencia } from './financeiro/dadosResumo'
 import './home/home-radix.css'
 
@@ -155,6 +157,7 @@ function PainelHome({ abas }: { abas: ReactNode }) {
   })
   const dia = consulta.data
   const itens = dia?.itens ?? SEM_ITENS
+  const contraprova = useContraprovas(itens.map(i => i.atividade))
   const processos = dia?.processos ?? SEM_PROCESSOS
   const publicacoes = dia?.publicacoes ?? null
   const deClientes = dia?.deClientes ?? 0
@@ -507,7 +510,7 @@ function PainelHome({ abas }: { abas: ReactNode }) {
                           aria-busy={salvando.has(chave)}
                           onPointerDown={e => iniciarArraste(e, item)}
                         >
-                          <p className="home-tipo">{TIPOS[atividade.tipo] || atividade.tipo}</p>
+                          <p className="home-tipo">{TIPOS[atividade.tipo] || atividade.tipo} <SeloContraprova c={contraprova[String(atividade.id)]} /></p>
                           <h4>
                             <button
                               className="home-abrir-atividade"

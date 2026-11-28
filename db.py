@@ -1803,6 +1803,15 @@ class RegistroClientesCasos:
         with self._trava, _abrir(self.caminho) as conexao, conexao:
             conexao.execute("UPDATE caso_atividades SET meet_url = ? WHERE id = ? AND caso_id = ?", (url, aid, caso_id))
 
+    def atividades_por_ids(self, ids: list[int]) -> list[dict]:
+        """Prazos (atividades do tipo 'prazo') com esses ids, até 100, com as observações (memória do cálculo)."""
+        ids = [int(i) for i in ids][:100]
+        if not ids:
+            return []
+        with _abrir(self.caminho) as conexao:
+            return [_linha_atividade(linha) for linha in conexao.execute(
+                f"SELECT {self._COLUNAS_ATIVIDADE} FROM caso_atividades WHERE tipo = 'prazo' AND id IN ({','.join('?' * len(ids))})", ids)]
+
     def listar_atividades(self, caso_id: str) -> list[dict]:
         """Atividades do caso, cada uma com o resumo do checklist ({total, concluidos} ou None)."""
         with _abrir(self.caminho) as conexao:
