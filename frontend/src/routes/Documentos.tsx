@@ -32,7 +32,8 @@ const STATUS: Record<string, { rotulo: string; cor: 'gray' | 'blue' | 'green' | 
   gerado: { rotulo: 'Gerado', cor: 'gray' }, enviado: { rotulo: 'Aguardando assinatura', cor: 'blue' },
   assinado: { rotulo: 'Assinado', cor: 'green' }, recusado: { rotulo: 'Recusado', cor: 'red' }, expirado: { rotulo: 'Expirado', cor: 'amber' },
 }
-const LONGOS = new Set(['poderes', 'objeto', 'condicoes_pagamento', 'cliente_qualificacao', 'publicacao_texto'])
+const LONGOS = new Set(['poderes', 'objeto', 'condicoes_pagamento', 'cliente_qualificacao', 'publicacao_texto',
+  'manifestacao', 'sintese', 'preliminares', 'merito', 'razoes', 'pedidos'])
 const CAMPO = /\{\{\s*([A-Za-zÀ-ÿ0-9_]+)\s*\}\}/g
 // {{Endereçamento}} e {{enderecamento}} são o mesmo campo (igual ao servidor).
 const chaveDoCampo = (nome: string) => nome.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
@@ -312,13 +313,13 @@ function PreviaDocumento({ paragrafos, valores, rotulos, foco }: {
 }
 
 /** Gera um documento de um modelo, com prévia ao vivo. Com `publicacaoHash`, nasce de uma publicação do DJEN (minuta). */
-export function DialogoGerar({ catalogo, modelos, contatos, onFechar, onGerado, publicacaoHash, casoIdInicial, titulo = 'Gerar documento' }: {
+export function DialogoGerar({ catalogo, modelos, contatos, onFechar, onGerado, publicacaoHash, casoIdInicial, modeloInicialId, titulo = 'Gerar documento' }: {
   catalogo: Catalogo; modelos: Modelo[]; contatos: ContatoLista[]; onFechar: () => void; onGerado: (d: Documento) => void
-  publicacaoHash?: string; casoIdInicial?: string; titulo?: string
+  publicacaoHash?: string; casoIdInicial?: string; modeloInicialId?: number; titulo?: string
 }) {
   const { cliente } = useCliente()
   const casos = useCasos<CasoLista>()
-  const [modeloId, setModeloId] = useState(String(modelos[0]?.id ?? ''))
+  const [modeloId, setModeloId] = useState(String(modeloInicialId ?? modelos[0]?.id ?? ''))
   const [contatoId, setContatoId] = useState('')
   const [casoId, setCasoId] = useState(casoIdInicial ?? '')
   const [campos, setCampos] = useState<Campo[]>([])
@@ -392,9 +393,10 @@ export function DialogoGerar({ catalogo, modelos, contatos, onFechar, onGerado, 
         </Dialog.Description>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 16, alignItems: 'start' }}>
           <Flex direction="column" gap="3">
+            {publicacaoHash && modelos.length > 1 && <Text size="1" color="gray">Escolha a minuta; os campos se ajustam ao modelo escolhido.</Text>}
             <Flex gap="3" wrap="wrap">
               <Select.Root value={modeloId} onValueChange={setModeloId}>
-                <Select.Trigger aria-label="Modelo" />
+                <Select.Trigger aria-label={publicacaoHash ? 'Minuta' : 'Modelo'} />
                 <Select.Content>{modelos.map(m => <Select.Item key={m.id} value={String(m.id)}>{m.nome}</Select.Item>)}</Select.Content>
               </Select.Root>
               <Select.Root value={contatoId || NENHUM} onValueChange={v => { setContatoId(v === NENHUM ? '' : v); setCasoId('') }}>
