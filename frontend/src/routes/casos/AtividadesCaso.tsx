@@ -1,5 +1,6 @@
 import AcoesTabela from '../../AcoesTabela'
 import { SeloContraprova } from '../atividades/contraprova'
+import { gerarDossie } from '../atividades/dossie'
 import { useContraprovas } from '../atividades/useContraprovas'
 import { useAvisos } from '../../Avisos'
 import Carregamento from '../../Carregamento'
@@ -151,6 +152,7 @@ export default function AtividadesCaso({ casoId, atividadeInicialId, onAlterado 
     const mudar = (status: string) => ({ texto: `Marcar como “${ROTULO_STATUS[status].toLowerCase()}”`, desabilitada: operando || a.status === status, executar: () => atualizar([a], { status }) })
     return <AcoesTabela rotulo={a.titulo} acoes={[
       { texto: 'Editar atividade e checklist', executar: () => editar(a) },
+      ...(a.tipo === 'prazo' ? [{ texto: 'Gerar dossiê do prazo', desabilitada: operando, executar: () => { void gerarDossie(cliente, a.id, avisar) } }] : []),
       ...(a.status === 'concluida' ? [] : [mudar('pendente'), mudar('em_andamento'), mudar('aguardando')]),
       { texto: 'Excluir', executar: () => setParaExcluir(a), perigo: true },
     ]} />

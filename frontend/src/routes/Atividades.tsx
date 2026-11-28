@@ -12,6 +12,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useCasos, useNomePessoa, useResponsaveis } from '../api/consultas'
 import { SeloContraprova } from './atividades/contraprova'
+import { gerarDossie } from './atividades/dossie'
 import { useContraprovas } from './atividades/useContraprovas'
 import { Badge, Button, Callout, Checkbox, Dialog, Flex, Select, Text, TextField } from '@radix-ui/themes'
 import { AlertTriangle, CalendarCheck, Info } from 'lucide-react'
@@ -203,6 +204,7 @@ export default function Atividades() {
     return <AcoesTabela rotulo={a.titulo} acoes={[
       { texto: 'Abrir processo', executar: () => abrirProcesso(a) },
       { texto: 'Editar atividade', desabilitada: bloqueado, executar: () => editar(a) },
+      ...(a.tipo === 'prazo' ? [{ texto: 'Gerar dossiê do prazo', desabilitada: bloqueado, executar: () => { void gerarDossie(cliente, a.id, avisar) } }] : []),
       ...(a.status === 'concluida' ? [] : [mudar('pendente'), mudar('em_andamento'), mudar('aguardando')]),
     ]} />
   }

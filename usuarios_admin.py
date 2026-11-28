@@ -64,6 +64,8 @@ def exigencia_rota(caminho, metodo):
 
     if caminho == '/clientes' or caminho.startswith('/clientes/'):
         return rota('contatos', leitura=todas_leitura)
+    if caminho.startswith('/dossies/'):
+        return rota('atividades', 'casos')  # verificar um dossiê de prazo: quem lida com atividades ou processos
     if caminho == '/documentos' or caminho.startswith('/documentos/'):
         return rota('contatos', 'casos')  # peças nascem de publicações e processos; leitura usa as mesmas áreas
     if caminho == '/horas/faturar':
