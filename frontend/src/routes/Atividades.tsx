@@ -11,6 +11,8 @@ import AcoesTabela from '../AcoesTabela'
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useCasos, useNomePessoa, useResponsaveis } from '../api/consultas'
+import { SeloContraprova } from './atividades/contraprova'
+import { useContraprovas } from './atividades/useContraprovas'
 import { Badge, Button, Callout, Checkbox, Dialog, Flex, Select, Text, TextField } from '@radix-ui/themes'
 import { AlertTriangle, CalendarCheck, Info } from 'lucide-react'
 import { useCliente } from '../api/ClienteContext'
@@ -204,7 +206,8 @@ export default function Atividades() {
       ...(a.status === 'concluida' ? [] : [mudar('pendente'), mudar('em_andamento'), mudar('aguardando')]),
     ]} />
   }
-  const seloTipo = (a: Atividade) => <Badge color={COR_TIPO[a.tipo] ?? 'gray'} variant="soft">{ROTULO_TIPO[a.tipo] ?? a.tipo}</Badge>
+  const contraprova = useContraprovas(naPagina)
+  const seloTipo = (a: Atividade) => <><Badge color={COR_TIPO[a.tipo] ?? 'gray'} variant="soft">{ROTULO_TIPO[a.tipo] ?? a.tipo}</Badge><SeloContraprova c={contraprova[String(a.id)]} /></>
   const seloStatus = (a: Atividade) => <Badge color={COR_STATUS[a.status] ?? 'gray'} variant="soft" radius="full">{ROTULO_STATUS[a.status] ?? a.status}</Badge>
   const atrasada = (a: Atividade) => a.status !== 'concluida' && grupoDe(a, hoje) === 'atrasadas'
   const processoNumero = (a: Atividade) => formatarNumeroCNJ(a.caso.processos?.[0] ?? '')

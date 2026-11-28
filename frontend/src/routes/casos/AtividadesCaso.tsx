@@ -1,4 +1,6 @@
 import AcoesTabela from '../../AcoesTabela'
+import { SeloContraprova } from '../atividades/contraprova'
+import { useContraprovas } from '../atividades/useContraprovas'
 import { useAvisos } from '../../Avisos'
 import Carregamento from '../../Carregamento'
 import TabelaResponsiva from '../../TabelaResponsiva'
@@ -78,6 +80,7 @@ export default function AtividadesCaso({ casoId, atividadeInicialId, onAlterado 
   const concluidas = useMemo(() => (atividades ?? []).filter(a => a.status === 'concluida')
     .sort((a, b) => (b.data ?? '').localeCompare(a.data ?? '')), [atividades])
   const visiveis = situacao === 'abertas' ? abertas : concluidas
+  const contraprova = useContraprovas(visiveis)
   const grupos = useMemo(() => {
     if (situacao === 'concluidas') return [{ grupo: null as Grupo | null, itens: concluidas }]
     const ordenadas = [...abertas].sort((a, b) =>
@@ -170,6 +173,7 @@ export default function AtividadesCaso({ casoId, atividadeInicialId, onAlterado 
         <div className="atividades-titulo">{formatarNomeExibicao(a.titulo)}</div>
         <Flex gap="2" align="center" mt="1" wrap="wrap">
           <Badge color={COR_TIPO[a.tipo] ?? 'gray'} variant="soft">{ROTULO_TIPO[a.tipo] ?? a.tipo}</Badge>
+          <SeloContraprova c={contraprova[String(a.id)]} />
           {a.origem_djen_hash && <Text size="1" color="gray">criada a partir de uma publicação</Text>}
           {a.agenda && <Text size="1" color="gray">na agenda Google</Text>}
         </Flex>
