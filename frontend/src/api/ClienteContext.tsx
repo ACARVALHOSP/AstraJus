@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { CHAVE_TOKEN, ClienteMCP } from './mcpClient'
+import { esperaDaTentativa, tokenFoiRecusado } from './reconexao'
 
 type StatusConexao = 'sem-token' | 'verificando' | 'conectado' | 'nao-conectado'
 
@@ -33,10 +34,13 @@ export function ClienteProvider({ children }: { children: ReactNode }) {
     } catch (erro) {
       setCliente(null)
       setStatus('nao-conectado')
-      try {
-        localStorage.removeItem(CHAVE_TOKEN)
-      } catch {
-        // armazenamento indisponível
+      // Só o token recusado (401) é esquecido. Servidor reiniciando ou sem rede não pode apagar o acesso salvo.
+      if (tokenFoiRecusado(erro)) {
+        try {
+          localStorage.removeItem(CHAVE_TOKEN)
+        } catch {
+          // armazenamento indisponível
+        }
       }
       throw erro
     }
@@ -49,7 +53,21 @@ export function ClienteProvider({ children }: { children: ReactNode }) {
     } catch {
       // armazenamento indisponível: segue sem token salvo
     }
-    if (salvo) conectar(salvo, true).catch(() => {})
+    if (!salvo) return
+    // Falha passageira (deploy, rede): tenta de novo com espera crescente, e logo que a rede volta.
+    let ativo = true, conectado = false, tentativa = 0
+    let temporizador: number | undefined
+    const tentar = () => {
+      window.clearTimeout(temporizador)
+      conectar(salvo, true).then(() => { conectado = true; tentativa = 0 }).catch(erro => {
+        if (!ativo || tokenFoiRecusado(erro)) return
+        temporizador = window.setTimeout(tentar, esperaDaTentativa(++tentativa))
+      })
+    }
+    const aoVoltarRede = () => { if (!conectado) { tentativa = 0; tentar() } }
+    window.addEventListener('online', aoVoltarRede)
+    tentar()
+    return () => { ativo = false; window.clearTimeout(temporizador); window.removeEventListener('online', aoVoltarRede) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
