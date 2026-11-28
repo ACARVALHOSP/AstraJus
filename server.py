@@ -58,6 +58,7 @@ import regras_prazo
 import horas
 import documentos
 import prazos_contraprova
+import dossie_prazo
 import contratos_honorarios
 import monitoramento_runtime
 import db as _db
@@ -3293,6 +3294,19 @@ def _base_publica(scope) -> str:
     return f"{'http' if local else 'https'}://{host}"
 
 
+def _feriados_com_cache():
+    """Busca de feriados com cache dentro de UM pedido: o mesmo município, ano e tribunal é consultado uma vez."""
+    calendarios: dict = {}
+
+    async def feriados(municipio, ano, tribunal):
+        chave = (municipio, ano, tribunal)
+        if chave not in calendarios:
+            calendarios[chave] = await buscar_feriados_forenses(municipio, ano, tribunal)
+        return calendarios[chave]
+
+    return feriados
+
+
 def _query(scope):
     from urllib.parse import parse_qsl
 
@@ -4606,6 +4620,12 @@ class _AutenticacaoBearer:
         if caminho == "/atividades/contraprova" and self.gestao is not None:
             await self._contraprova_prazos(scope, send)
             return
+        if caminho == "/atividades/dossie" and self.gestao is not None:
+            await self._dossie_prazo(scope, receive, send)
+            return
+        if caminho == "/dossies/verificar" and self.gestao is not None:
+            await self._verificar_dossie(scope, receive, send)
+            return
         if caminho == "/atividades" and self.gestao is not None:
             await self._atividades_globais(scope, send)
             return
@@ -5473,6 +5493,64 @@ class _AutenticacaoBearer:
         repo.aplicar_estado(zap["token"], status, documentos.signatarios_do_retorno(zap), assinado)
         return status
 
+    async def _dossie_prazo(self, scope, receive, send) -> None:
+        """POST /atividades/dossie {"atividade_id": N}: gera o dossiê (DOCX) da diligência de um prazo e registra a
+        impressão digital SHA-256 do arquivo, com a data do servidor. Não é carimbo ICP-Brasil."""
+        if scope.get("method") != "POST":
+            await _responder(send, 405, b"Metodo nao permitido")
+            return
+        dados = await self._corpo_json(receive, send)
+        if dados is None:
+            return
+        try:
+            atividade_id = int(dados.get("atividade_id"))
+        except (TypeError, ValueError):
+            await _json(send, 400, _erro("Informe o id do prazo."))
+            return
+        atividades = self.gestao.atividades_por_ids([atividade_id])
+        if not atividades:
+            await _json(send, 404, _erro("Prazo não encontrado."))
+            return
+        atividade = atividades[0]
+        caso = self.gestao.obter_caso(atividade["caso_id"])
+        memoria = prazos_contraprova.ler_memoria(atividade.get("observacoes")) or {}
+        hash_publicacao = atividade.get("origem_djen_hash") or memoria.get("publicacao")
+        publicacao = self.publicacoes.obter(str(hash_publicacao)) if hash_publicacao and self.publicacoes is not None else None
+        try:
+            conferencia = await prazos_contraprova.verificar(atividade, _feriados_com_cache())
+        except Exception:  # sem conferência o dossiê sai assim mesmo, dizendo isso
+            log.exception("Conferência do prazo %s falhou ao gerar o dossiê", atividade_id)
+            conferencia = {"veredito": "sem_calendario", "ressalvas": [], "mensagem": "Não foi possível conferir agora: calendário indisponível."}
+        agora = datetime.now(timezone.utc)
+        usuario = scope["usuario"]
+        fatos = dossie_prazo.coletar(self.gestao.caminho, atividade, caso, publicacao, conferencia, usuario, agora)
+        sha_fatos = dossie_prazo.hash_dos_fatos(fatos)
+        docx = await asyncio.to_thread(dossie_prazo.montar_docx, fatos, sha_fatos)
+        nome = f"Dossiê do prazo - {atividade.get('titulo') or 'prazo'}"[:120]
+        documento = documentos.Repositorio(self.gestao.caminho).criar_documento(
+            None, nome, (caso or {}).get("cliente_id"), atividade["caso_id"], {}, docx, None, usuario, publicacao["hash"] if publicacao else None)
+        registro = dossie_prazo.Repositorio(self.gestao.caminho).registrar(documento["id"], atividade_id, atividade["caso_id"], docx, fatos, sha_fatos, usuario, agora)
+        await _json(send, 201, {"documento": documento, **registro, "arquivo_base64": base64.b64encode(docx).decode()})
+
+    async def _verificar_dossie(self, scope, receive, send) -> None:
+        """POST /dossies/verificar {"arquivo_base64": ...}: diz se o arquivo é exatamente um dossiê emitido pelo sistema."""
+        if scope.get("method") != "POST":
+            await _responder(send, 405, b"Metodo nao permitido")
+            return
+        bruto = await _ler_corpo(receive, 8 * 1024 * 1024)
+        try:
+            dados = json.loads((bruto or b"").decode("utf-8") or "{}")
+            arquivo = base64.b64decode(dados.get("arquivo_base64") or "", validate=True)
+        except (ValueError, UnicodeDecodeError, AttributeError):
+            arquivo = None
+        if bruto is None or not arquivo:
+            await _json(send, 400, _erro("Envie o arquivo do dossiê (arquivo_base64) com até 5 MB."))
+            return
+        achado = dossie_prazo.Repositorio(self.gestao.caminho).verificar(arquivo)
+        await _json(send, 200, {"registrado": achado is not None, "sha256": dossie_prazo.sha256(arquivo), "dossie": achado,
+                               "mensagem": "Este arquivo é exatamente o dossiê emitido pelo AstraJus." if achado else
+                               "Nenhum dossiê emitido tem esta impressão digital: o arquivo foi alterado (até abrir e salvar no Word altera) ou não veio daqui."})
+
     async def _contraprova_prazos(self, scope, send) -> None:
         """GET /atividades/contraprova?ids=1,2,3: segunda contagem dos prazos (até 100), por atividade.
         Conferência auxiliar: confere, divergência, pendente, sem memória ou sem calendário."""
@@ -5487,14 +5565,7 @@ class _AutenticacaoBearer:
         if not ids or len(ids) > 100:
             await _json(send, 400, _erro("Informe de 1 a 100 ids de atividades, separados por vírgula."))
             return
-        calendarios: dict = {}  # evita repetir a mesma consulta de feriados dentro do pedido
-
-        async def feriados(municipio, ano, tribunal):
-            chave = (municipio, ano, tribunal)
-            if chave not in calendarios:
-                calendarios[chave] = await buscar_feriados_forenses(municipio, ano, tribunal)
-            return calendarios[chave]
-
+        feriados = _feriados_com_cache()
         resultado = {}
         for atividade in self.gestao.atividades_por_ids(ids):
             try:
