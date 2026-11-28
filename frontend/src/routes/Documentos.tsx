@@ -33,7 +33,9 @@ const STATUS: Record<string, { rotulo: string; cor: 'gray' | 'blue' | 'green' | 
   assinado: { rotulo: 'Assinado', cor: 'green' }, recusado: { rotulo: 'Recusado', cor: 'red' }, expirado: { rotulo: 'Expirado', cor: 'amber' },
 }
 const LONGOS = new Set(['poderes', 'objeto', 'condicoes_pagamento', 'cliente_qualificacao', 'publicacao_texto'])
-const CAMPO = /\{\{\s*([a-z0-9_]+)\s*\}\}/g
+const CAMPO = /\{\{\s*([A-Za-zÀ-ÿ0-9_]+)\s*\}\}/g
+// {{Endereçamento}} e {{enderecamento}} são o mesmo campo (igual ao servidor).
+const chaveDoCampo = (nome: string) => nome.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 const NENHUM = '__nenhum__'
 
 const mensagem = (e: unknown, padrao: string) => (e instanceof ErroMCP ? e.message : padrao)
@@ -258,7 +260,7 @@ function partesDoParagrafo(texto: string, valores: Record<string, string>, rotul
   for (const achado of texto.matchAll(CAMPO)) {
     const inicio = achado.index ?? 0
     if (inicio > ultimo) partes.push(texto.slice(ultimo, inicio))
-    const chave = achado[1]
+    const chave = chaveDoCampo(achado[1])
     const valor = (valores[chave] ?? '').trim()
     const emFoco = foco === chave
     partes.push(

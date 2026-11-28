@@ -130,18 +130,36 @@ class TestDocumentos(unittest.TestCase):
         atividades = [{"origem_djen_hash": "h1", "tipo": "prazo", "data": "2099-12-01"},
                       {"origem_djen_hash": "outra", "tipo": "prazo", "data": "2099-01-01"},
                       {"origem_djen_hash": "h1", "tipo": "tarefa", "data": "2099-02-01"}]
-        caso = {"polos": [{"cliente_id": "c1", "polo": "ativo"}]}
+        caso = {"polos": [{"cliente_id": "c1", "polo": "ativo"}], "foro": "São Paulo"}
         v = documentos.valores_da_publicacao(pub, caso, {"orgao_julgador": "2ª Vara Cível"}, atividades, "c1",
                                              {"prazo_padrao": {"valor": "contestacao"}, "faixas": {"prazo_padrao": "alta"}})
         self.assertEqual(v["publicacao_data"], "05/11/2026")
         self.assertEqual(v["processo_numero"], "1001234-83.2026.8.26.0100")
         self.assertEqual(v["processo_vara"], "2ª Vara Cível")  # a capa vale mais que o órgão da publicação
         self.assertEqual((v["prazo_final"], v["cliente_polo"], v["tribunal"]), ("01/12/2099", "Polo ativo (autor)", "TJSP"))
+        self.assertEqual(v["enderecamento"], "2ª Vara Cível da Comarca de São Paulo")
         self.assertEqual(len(v["publicacao_texto"]), 8000)
         self.assertIn("contestação", v["prazo_nome"])
         sem = documentos.valores_da_publicacao({"hash": "h2", "dados": {}}, None, None, [], None,
                                                {"prazo_padrao": {"valor": "contestacao"}, "faixas": {"prazo_padrao": "baixa"}})
         self.assertEqual(sem, {})  # sem dado, sem chave; triagem de baixa confiança não sugere prazo
+
+    def test_enderecamento_orgao_mais_comarca(self):
+        e = documentos.enderecamento
+        self.assertEqual(e("1ª Vara Cível", "São Paulo"), "1ª Vara Cível da Comarca de São Paulo")
+        self.assertEqual(e("1ª Vara Cível", "Comarca de Campinas"), "1ª Vara Cível da Comarca de Campinas")  # não repete "Comarca de"
+        self.assertEqual(e("1ª Vara Cível da Comarca de Santos", "São Paulo"), "1ª Vara Cível da Comarca de Santos")  # o órgão já diz a comarca
+        self.assertEqual(e("1ª Vara Cível", "Foro Regional de Pinheiros"), "1ª Vara Cível do Foro Regional de Pinheiros")
+        self.assertEqual((e("1ª Vara Cível", ""), e("", "São Paulo"), e("", "")), ("1ª Vara Cível", "Comarca de São Paulo", ""))
+
+    def test_campo_com_acento_e_maiuscula_no_modelo(self):
+        d = Document()
+        d.add_paragraph("AO JUÍZO DA {{Endereçamento}}. Processo {{ENDERECAMENTO}}.")
+        s = io.BytesIO()
+        d.save(s)
+        self.assertEqual(documentos.extrair_variaveis(s.getvalue()), ["enderecamento"])  # os dois são o mesmo campo
+        pronto = documentos.preencher(s.getvalue(), {"enderecamento": "1ª Vara da Comarca de Santos"})
+        self.assertIn("AO JUÍZO DA 1ª Vara da Comarca de Santos. Processo 1ª Vara da Comarca de Santos.", _texto(pronto))
 
     def test_migracao_da_origem_da_publicacao(self):
         import sqlite3
