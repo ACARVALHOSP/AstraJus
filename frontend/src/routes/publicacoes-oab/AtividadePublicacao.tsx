@@ -9,9 +9,11 @@ import { formatarDataSimples } from '../../utils/formatadores'
 import { siglaTribunalPorNumero } from '../../utils/tribunalPorNumero'
 import { numeroPublicacao, type PublicacaoOab } from './dados'
 import BuscaProcesso from '../../BuscaProcesso'
-import { calcularPrazo, cruzaRecesso, dataValida, detectarDias, PRAZOS_PADRAO, REGRAS_PRAZO, sugerirPrazoPadrao, type CalendarioForense, type Contagem, type ProvedorCalendario, type RegraPrazo } from './prazos'
+import { calcularPrazo, cruzaRecesso, dataValida, detectarDias, REGRAS_PRAZO, sugerirPrazoPadrao, type CalendarioForense, type Contagem, type ProvedorCalendario, type RegraPrazo } from './prazos'
 import { buscarPrazo } from './prazosBusca'
-import { PRAZOS_CATALOGO, ROTULO_RAMO, type RamoPrazo } from './prazosCatalogo'
+import BuscaPrazo from './BuscaPrazo'
+import { tituloDoPrazo } from './prazosAutocomplete'
+import type { RamoPrazo } from './prazosCatalogo'
 import { imprimirDemonstrativoPrazo } from './impressaoPrazo'
 import { sugestoesParaLista, type SugestaoPrazoRegra } from './sugestaoModelo'
 import type { Sugestao } from '../casos/regrasPrazo'
@@ -19,17 +21,6 @@ import type { Sugestao } from '../casos/regrasPrazo'
 type CasoOpcao = { id: string; titulo?: string | null; processos?: string[] }
 const SEM_CASOS: CasoOpcao[] = []
 const SEM_RESPONSAVEIS: string[] = []
-// Prazos das tabelas do CPC, da CLT e do CPP, agrupados por ramo e fase do processo.
-const GRUPOS_CATALOGO = (() => {
-  const mapa = new Map<string, { chave: string; ramo: RamoPrazo; grupo: string; itens: typeof PRAZOS_CATALOGO[number][] }>()
-  for (const p of PRAZOS_CATALOGO) {
-    const chave = `${p.ramo}|${p.grupo}`
-    if (!mapa.has(chave)) mapa.set(chave, { chave, ramo: p.ramo, grupo: p.grupo, itens: [] })
-    mapa.get(chave)!.itens.push(p)
-  }
-  return [...mapa.values()]
-})()
-
 /** Calcula um prazo processual e cria a atividade. Com `publicacao`, parte dos dados dela e marca a
  *  publicação como tratada ao salvar; sem ela (calculadora avulsa da Agenda), pede o processo. */
 export default function AtividadePublicacao({ publicacao, casoIdInicial, dataBaseInicial, onClose, onConcluido, provedorCalendario }: {
@@ -47,7 +38,8 @@ export default function AtividadePublicacao({ publicacao, casoIdInicial, dataBas
   const sugestao = sugerirPrazoPadrao(textoPublicacao)
   const diasExplicitos = detectarDias(textoPublicacao)
   const [prazoPadrao, setPrazoPadrao] = useState<string>(diasExplicitos ? 'outro' : sugestao?.id ?? 'outro')
-  const [titulo, setTitulo] = useState(publicacao ? `Revisar ${publicacao.dados?.tipoComunicacao || 'publicação DJEN'}` : '')
+  // O prazo já sugerido pelo texto dá o título; sem sugestão, a publicação pede revisão.
+  const [titulo, setTitulo] = useState(() => tituloDoPrazo(prazoPadrao) ?? (publicacao ? `Revisar ${publicacao.dados?.tipoComunicacao || 'publicação DJEN'}` : ''))
   const [dias, setDias] = useState(String(diasExplicitos ?? sugestao?.dias ?? ''))
   const [contagem, setContagem] = useState<Contagem>('uteis')
   const [emDobro, setEmDobro] = useState(false)
@@ -231,27 +223,13 @@ export default function AtividadePublicacao({ publicacao, casoIdInicial, dataBas
           )}
           <div className="form-campo">
             <label className="form-campo-label" htmlFor="oab-prazo-padrao">Tipo de prazo</label>
-            <Select.Root value={prazoPadrao} disabled={bloqueado} onValueChange={(v) => {
+            <BuscaPrazo id="oab-prazo-padrao" valor={prazoPadrao} disabled={bloqueado} onChange={(v) => {
               setPrazoPadrao(v); editouPrazo.current = true; setSugestoesRegra([])
               const p = buscarPrazo(v)
-              if (p) { setDias(String(p.dias)); setContagem(p.contagem); setRamo(p.ramo); if (!publicacao && !titulo.trim()) setTitulo(`Prazo: ${p.rotulo}`) }
-            }}>
-              <Select.Trigger id="oab-prazo-padrao" style={{ width: '100%' }} />
-              <Select.Content>
-                <Select.Group>
-                  <Select.Label>Mais usados (CPC e Juizado Especial)</Select.Label>
-                  {PRAZOS_PADRAO.map(p => <Select.Item key={p.id} value={p.id}>{p.rotulo} — {p.dias} dias úteis ({p.base})</Select.Item>)}
-                </Select.Group>
-                {GRUPOS_CATALOGO.map(g => (
-                  <Select.Group key={g.chave}>
-                    <Select.Label>{ROTULO_RAMO[g.ramo]}: {g.grupo}</Select.Label>
-                    {g.itens.map(p => <Select.Item key={p.id} value={p.id}>{p.rotulo} — {p.dias} dias {p.contagem === 'uteis' ? 'úteis' : 'corridos'} ({p.base})</Select.Item>)}
-                  </Select.Group>
-                ))}
-                <Select.Separator />
-                <Select.Item value="outro">Outro (informar os dias)</Select.Item>
-              </Select.Content>
-            </Select.Root>
+              if (p) { setDias(String(p.dias)); setContagem(p.contagem); setRamo(p.ramo) }
+              const novoTitulo = tituloDoPrazo(v) // "Outro" deixa o título como está
+              if (novoTitulo) setTitulo(novoTitulo)
+            }} />
             {publicacao && sugestaoRegra && (
               <Text size="1" color="gray">
                 Sugerido pela regra “{sugestaoRegra.regra}”: {sugestaoRegra.motivo}. {sugestaoRegra.prazo.dias} dias {sugestaoRegra.prazo.contagem === 'uteis' ? 'úteis' : 'corridos'}
