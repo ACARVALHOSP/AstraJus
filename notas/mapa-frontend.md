@@ -1,3 +1,6 @@
+---
+resumo: Telas React/Radix e módulos opcionais do frontend.
+---
 <!-- gerado por scripts/gerar_notas.py — não editar à mão -->
 
 # Mapa do frontend

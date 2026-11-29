@@ -1,4 +1,4 @@
-"""Gera os mapas do cofre de notas (notas/mapa-*.md) a partir do próprio código.
+"""Gera os mapas do cofre de notas (notas/mapa-*.md, lidos pelo scripts/cofre.py) a partir do próprio código.
 
 Uso: python scripts/gerar_notas.py            (reescreve os mapas)
      python scripts/gerar_notas.py --checar   (sai com 1 se algum mapa estiver desatualizado)
@@ -18,7 +18,7 @@ def _linhas(p: Path) -> int:
 
 
 def mapa_backend() -> str:
-    linhas = [AVISO, "# Mapa do backend\n", "Módulos Python da raiz: 1ª linha da docstring · nº de linhas.\n"]
+    linhas = ["---\nresumo: Cada módulo Python da raiz — o que faz, tamanho e teste.\n---\n" + AVISO, "# Mapa do backend\n", "Módulos Python da raiz: 1ª linha da docstring · nº de linhas.\n"]
     for p in sorted(RAIZ.glob("*.py")):
         if p.name.startswith("test_"):
             continue
@@ -31,7 +31,7 @@ def mapa_backend() -> str:
 
 def mapa_frontend() -> str:
     src = RAIZ / "frontend" / "src"
-    linhas = [AVISO, "# Mapa do frontend\n", "Telas em `frontend/src/routes` (arquivo · nº de linhas · subpasta de componentes).\n"]
+    linhas = ["---\nresumo: Telas React/Radix e módulos opcionais do frontend.\n---\n" + AVISO, "# Mapa do frontend\n", "Telas em `frontend/src/routes` (arquivo · nº de linhas · subpasta de componentes).\n"]
     for p in sorted((src / "routes").glob("*.tsx")):
         sub = [d for d in (src / "routes").iterdir() if d.is_dir() and d.name.replace("-", "") == p.stem.lower()]
         extra = f" · [{sub[0].name}/](../frontend/src/routes/{sub[0].name})" if sub else ""
@@ -45,7 +45,7 @@ def mapa_frontend() -> str:
 def ferramentas_mcp() -> str:
     codigo = (RAIZ / "server.py").read_text(encoding="utf-8")
     arvore = ast.parse(codigo)
-    linhas = [AVISO, "# Ferramentas MCP\n", "Funções `@mcp.tool` em [server.py](../server.py): linha · 1ª linha da docstring.\n"]
+    linhas = ["---\nresumo: Ferramentas @mcp.tool do server.py com linha e descrição.\n---\n" + AVISO, "# Ferramentas MCP\n", "Funções `@mcp.tool` em [server.py](../server.py): linha · 1ª linha da docstring.\n"]
     for no in arvore.body:
         if isinstance(no, (ast.FunctionDef, ast.AsyncFunctionDef)) and any(
             re.match(r"mcp\.tool", ast.unparse(d)) for d in no.decorator_list
@@ -63,7 +63,7 @@ def main() -> int:
     velhos = []
     for nome, gerar in MAPAS.items():
         alvo, texto = NOTAS / nome, gerar()
-        assert texto.startswith(AVISO) and texto.count("\n- ") > 0, f"{nome} saiu vazio"
+        assert AVISO in texto and texto.count("\n- ") > 0, f"{nome} saiu vazio"
         atual = alvo.read_text(encoding="utf-8") if alvo.exists() else ""
         if atual != texto:
             velhos.append(nome)

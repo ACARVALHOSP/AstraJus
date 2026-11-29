@@ -1,3 +1,6 @@
+---
+resumo: Cada módulo Python da raiz — o que faz, tamanho e teste.
+---
 <!-- gerado por scripts/gerar_notas.py — não editar à mão -->
 
 # Mapa do backend

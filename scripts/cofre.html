@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cofre AstraJus</title>
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+<style>
+:root { --fundo:#fff; --painel:#f6f7f9; --borda:#e3e5e8; --texto:#1c2024; --suave:#60646c; --acento:#3e63dd; --acento-fundo:#edf2fe; --codigo:#f0f1f3; }
+@media (prefers-color-scheme: dark) { :root { --fundo:#111113; --painel:#18191b; --borda:#2e3135; --texto:#edeef0; --suave:#9ba1a6; --acento:#8da4ef; --acento-fundo:#1d2443; --codigo:#212225; } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--fundo); color:var(--texto); font:15px/1.6 system-ui, sans-serif; display:grid; grid-template-columns:260px 1fr 240px; height:100vh; }
+aside, #lateral { background:var(--painel); border-right:1px solid var(--borda); overflow:auto; padding:12px; }
+#lateral { border-right:0; border-left:1px solid var(--borda); }
+main { overflow:auto; padding:24px 40px; }
+input, textarea, button { font:inherit; color:inherit; }
+input { width:100%; padding:6px 10px; border:1px solid var(--borda); border-radius:6px; background:var(--fundo); }
+button { padding:5px 12px; border:1px solid var(--borda); border-radius:6px; background:var(--fundo); cursor:pointer; }
+button:hover { border-color:var(--acento); }
+.acoes { display:flex; gap:6px; margin:10px 0; flex-wrap:wrap; }
+aside ul, #lateral ul { list-style:none; padding:0; margin:0; }
+aside li a, #lateral li a { display:block; padding:3px 8px; border-radius:5px; color:var(--texto); text-decoration:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+aside li a:hover, aside li a.ativo, #lateral li a:hover { background:var(--acento-fundo); color:var(--acento); }
+h4 { margin:16px 0 6px; font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--suave); }
+#resumo { color:var(--suave); margin-top:-8px; }
+#conteudo a { color:var(--acento); }
+a.wl.faltando { color:var(--suave); text-decoration:underline dashed; }
+code, pre { background:var(--codigo); border-radius:4px; }
+code { padding:1px 4px; } pre { padding:12px; overflow:auto; }
+table { border-collapse:collapse; } td, th { border:1px solid var(--borda); padding:4px 8px; }
+textarea { width:100%; height:calc(100vh - 140px); padding:12px; border:1px solid var(--borda); border-radius:6px; background:var(--fundo); font:14px/1.5 ui-monospace, monospace; resize:none; }
+#grafo { width:100%; height:calc(100vh - 110px); display:block; border:1px solid var(--borda); border-radius:8px; }
+.dica { color:var(--suave); font-size:13px; }
+@media (max-width: 800px) { body { grid-template-columns:1fr; height:auto; } aside, #lateral { border:0; max-height:40vh; } main { padding:16px; } }
+</style>
+</head>
+<body>
+<aside>
+  <input id="busca" placeholder="Buscar (Ctrl+K)" autocomplete="off">
+  <div class="acoes"><button id="nova">+ Nota</button><button id="verGrafo">Grafo</button></div>
+  <ul id="lista"></ul>
+</aside>
+<main>
+  <div class="acoes"><strong id="titulo" style="flex:1"></strong><button id="editar">Editar</button><button id="salvar" hidden>Salvar (Ctrl+S)</button></div>
+  <p id="resumo"></p>
+  <div id="conteudo"></div>
+  <textarea id="editor" hidden spellcheck="false"></textarea>
+  <canvas id="grafo" hidden></canvas>
+</main>
+<div id="lateral">
+  <h4>Backlinks</h4><ul id="backlinks"></ul>
+  <h4>Links de saída</h4><ul id="saida"></ul>
+</div>
+<script>
+const $ = id => document.getElementById(id)
+let notas = {}, atual = null, editando = false
+
+const resolver = alvo => {
+  alvo = alvo.trim()
+  if (notas[alvo]) return alvo
+  const base = alvo.toLowerCase().split('/').pop()
+  return Object.keys(notas).find(k => k.toLowerCase().split('/').pop() === base) || alvo
+}
+const escapar = s => s.replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]))
+const item = (k, ativo) => `<li><a href="#${encodeURIComponent(k)}" class="${ativo ? 'ativo' : ''}" title="${escapar(notas[k]?.resumo || k)}">${escapar(k)}</a></li>`
+
+async function carregar() {
+  notas = await (await fetch('/api/notas')).json()
+  listar()
+}
+
+function listar() {
+  const t = $('busca').value.toLowerCase()
+  const achadas = Object.keys(notas).filter(k => !t || k.toLowerCase().includes(t) || notas[k].texto.toLowerCase().includes(t))
+  const cofre = achadas.filter(k => notas[k].cofre), raiz = achadas.filter(k => !cofre.includes(k))
+  $('lista').innerHTML = (cofre.length ? '<h4>Notas</h4>' + cofre.map(k => item(k, k === atual)).join('') : '')
+    + (raiz.length ? '<h4>Documentos do projeto</h4>' + raiz.map(k => item(k, k === atual)).join('') : '')
+    || '<p class="dica">Nada encontrado.</p>'
+}
+
+function abrir(k) {
+  if (editando && !confirm('Descartar a edição?')) return
+  atual = k; editando = false
+  $('grafo').hidden = true; $('editor').hidden = true; $('salvar').hidden = true
+  $('conteudo').hidden = false; $('editar').hidden = false; $('editar').textContent = 'Editar'
+  const n = notas[k]
+  $('titulo').textContent = k
+  if (!n) {
+    $('resumo').textContent = ''
+    $('conteudo').innerHTML = '<p class="dica">Esta nota ainda não existe. Clique em Editar para criá-la.</p>'
+    $('backlinks').innerHTML = Object.keys(notas).filter(o => notas[o].links.includes(k)).map(o => item(o)).join('')
+    $('saida').innerHTML = ''
+    return listar()
+  }
+  $('resumo').textContent = n.resumo
+  const corpo = n.texto.replace(/^---\n[\s\S]*?\n---\n/, '').replace(/\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]/g, (_, alvo, rotulo) => {
+    const r = resolver(alvo)
+    return `<a class="wl${notas[r] ? '' : ' faltando'}" href="#${encodeURIComponent(r)}">${escapar(rotulo || alvo)}</a>`
+  })
+  $('conteudo').innerHTML = marked.parse(corpo)
+  $('backlinks').innerHTML = n.backlinks.map(o => item(o)).join('') || '<li class="dica">nenhum</li>'
+  $('saida').innerHTML = n.links.map(o => item(o)).join('') || '<li class="dica">nenhum</li>'
+  document.querySelector('main').scrollTop = 0
+  listar()
+}
+
+// Link Markdown comum para outra nota (.md) abre no cofre; para código, só mostra o caminho.
+$('conteudo').addEventListener('click', e => {
+  const a = e.target.closest('a'); if (!a || a.classList.contains('wl')) return
+  const href = a.getAttribute('href') || ''
+  if (/^https?:/.test(href)) return
+  e.preventDefault()
+  const md = href.match(/([^/]+)\.md$/)
+  if (md) location.hash = encodeURIComponent(resolver(md[1]))
+  else navigator.clipboard?.writeText(href.replace(/^(\.\.\/)+/, '')).then(() => a.title = 'caminho copiado')
+})
+
+function alternarEdicao() {
+  editando = !editando
+  $('editor').hidden = !editando; $('conteudo').hidden = editando; $('salvar').hidden = !editando
+  $('editar').textContent = editando ? 'Cancelar' : 'Editar'
+  if (editando) { $('editor').value = notas[atual]?.texto ?? `---\nresumo: \n---\n# ${atual.split('/').pop()}\n\n` ; $('editor').focus() }
+  else abrir(atual)
+}
+
+async function salvar() {
+  const r = await fetch('/api/notas?n=' + encodeURIComponent(atual), { method: 'PUT', body: $('editor').value })
+  if (!r.ok) return alert('Não salvou: ' + (await r.json()).erro)
+  editando = false
+  await carregar(); abrir(atual)
+}
+
+function grafo() {
+  if (editando && !confirm('Descartar a edição?')) return
+  editando = false
+  const c = $('grafo')
+  ;['conteudo', 'editor', 'salvar', 'editar'].forEach(id => $(id).hidden = true)
+  c.hidden = false; $('titulo').textContent = 'Grafo'; $('resumo').textContent = 'Clique numa nota para abrir. Arraste o fundo para mover.'
+  const w = c.width = c.clientWidth * devicePixelRatio, h = c.height = c.clientHeight * devicePixelRatio
+  const ctx = c.getContext('2d'), est = getComputedStyle(document.documentElement)
+  const nos = Object.keys(notas).map((k, i) => ({ k, x: w / 2 + Math.cos(i) * 200 * (1 + i % 3), y: h / 2 + Math.sin(i) * 200 * (1 + i % 3), vx: 0, vy: 0 }))
+  const idx = Object.fromEntries(nos.map((n, i) => [n.k, i]))
+  const arestas = nos.flatMap((n, i) => notas[n.k].links.filter(l => l in idx).map(l => [i, idx[l]]))
+  const grau = nos.map((_, i) => arestas.filter(a => a.includes(i)).length)
+  let dx = 0, dy = 0, quadros = 0, arrasto = null
+  // shortcut: força O(n²); suficiente até algumas centenas de notas, trocar por quadtree se o cofre crescer muito.
+  function passo() {
+    for (const a of nos) for (const b of nos) if (a !== b) {
+      const x = a.x - b.x, y = a.y - b.y, d2 = Math.max(x * x + y * y, 100), f = 4000 * devicePixelRatio / d2
+      a.vx += x * f / Math.sqrt(d2); a.vy += y * f / Math.sqrt(d2)
+    }
+    for (const [i, j] of arestas) {
+      const a = nos[i], b = nos[j], x = b.x - a.x, y = b.y - a.y, f = 0.01
+      a.vx += x * f; a.vy += y * f; b.vx -= x * f; b.vy -= y * f
+    }
+    for (const n of nos) { n.vx += (w / 2 - n.x) * 0.002; n.vy += (h / 2 - n.y) * 0.002; n.x += n.vx *= 0.6; n.y += n.vy *= 0.6 }
+  }
+  function desenhar() {
+    if (c.hidden) return
+    if (quadros++ < 300) passo()
+    ctx.clearRect(0, 0, w, h); ctx.save(); ctx.translate(dx, dy)
+    ctx.strokeStyle = est.getPropertyValue('--borda'); ctx.lineWidth = devicePixelRatio
+    for (const [i, j] of arestas) { ctx.beginPath(); ctx.moveTo(nos[i].x, nos[i].y); ctx.lineTo(nos[j].x, nos[j].y); ctx.stroke() }
+    ctx.font = `${12 * devicePixelRatio}px system-ui`; ctx.textAlign = 'center'
+    nos.forEach((n, i) => {
+      const r = (4 + Math.sqrt(grau[i]) * 2) * devicePixelRatio
+      ctx.fillStyle = est.getPropertyValue(n.k === atual ? '--acento' : '--suave')
+      ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, 7); ctx.fill()
+      ctx.fillStyle = est.getPropertyValue('--texto'); ctx.fillText(n.k.split('/').pop(), n.x, n.y - r - 4)
+    })
+    ctx.restore(); requestAnimationFrame(desenhar)
+  }
+  const ponto = e => [e.offsetX * devicePixelRatio - dx, e.offsetY * devicePixelRatio - dy]
+  c.onmousedown = e => { arrasto = [e.offsetX * devicePixelRatio - dx, e.offsetY * devicePixelRatio - dy, false] }
+  c.onmousemove = e => { if (arrasto) { dx = e.offsetX * devicePixelRatio - arrasto[0]; dy = e.offsetY * devicePixelRatio - arrasto[1]; arrasto[2] = true } }
+  c.onmouseup = e => {
+    const movido = arrasto?.[2]; arrasto = null; if (movido) return
+    const [x, y] = ponto(e), alvo = nos.find(n => Math.hypot(n.x - x, n.y - y) < 14 * devicePixelRatio)
+    if (alvo) location.hash = encodeURIComponent(alvo.k)
+  }
+  desenhar()
+}
+
+$('busca').oninput = listar
+$('busca').onkeydown = e => { if (e.key === 'Enter') { const a = $('lista').querySelector('a'); if (a) location.hash = a.getAttribute('href') } }
+$('editar').onclick = alternarEdicao
+$('salvar').onclick = salvar
+$('verGrafo').onclick = grafo
+$('nova').onclick = () => {
+  const n = prompt('Nome da nota (ex.: financeiro ou decisoes/2026-11-cofre):')
+  if (!n?.trim()) return
+  history.pushState(null, '', '#' + encodeURIComponent(n.trim()))  // pushState não dispara hashchange
+  abrir(n.trim()); if (!notas[atual]) alternarEdicao()
+}
+addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'k') { e.preventDefault(); $('busca').focus(); $('busca').select() }
+  if ((e.ctrlKey || e.metaKey) && e.key === 's' && editando) { e.preventDefault(); salvar() }
+})
+addEventListener('beforeunload', e => { if (editando) e.preventDefault() })
+addEventListener('hashchange', () => abrir(decodeURIComponent(location.hash.slice(1))))
+carregar().then(() => abrir(decodeURIComponent(location.hash.slice(1)) || 'INDEX'))
+</script>
+</body>
+</html>

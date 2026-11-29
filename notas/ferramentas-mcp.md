@@ -1,3 +1,6 @@
+---
+resumo: Ferramentas @mcp.tool do server.py com linha e descrição.
+---
 <!-- gerado por scripts/gerar_notas.py — não editar à mão -->
 
 # Ferramentas MCP

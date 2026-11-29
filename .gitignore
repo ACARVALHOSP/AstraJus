@@ -206,7 +206,3 @@ backups-integracoes/
 # Artefatos de depuração/testes manuais (logs, previews, patches)
 output/
 
-# Obsidian: só a configuração do cofre vai pro repositório; estado da janela é local
-.obsidian/*
-!.obsidian/app.json
-!.obsidian/templates.json
