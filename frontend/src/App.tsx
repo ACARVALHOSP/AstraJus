@@ -6,6 +6,7 @@ import {
   Newspaper, History, FileSearch, Receipt, KeyRound,
   Settings, Wallet, CreditCard, ShieldCheck, Menu, X,
   ChevronDown, ChevronRight, House, ListChecks, Clock, Puzzle, FileText,
+  NotebookText,
 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ClienteProvider, useCliente } from './api/ClienteContext'
@@ -44,6 +45,7 @@ const Casos = lazy(() => import('./routes/Casos'))
 const RegrasPrazo = lazy(() => import('./routes/RegrasPrazo'))
 const HorasPagina = lazy(() => import('./routes/Horas'))
 const Documentos = lazy(() => import('./routes/Documentos'))
+const Cofre = lazy(() => import('./routes/Cofre'))
 import './app-radix.css'
 
 const CHAVE_ACCENT = 'astrajus-accent'
@@ -86,6 +88,7 @@ const GRUPOS_BASE = [
       { id: 'modelos-prazo', label: 'Regras de prazos', icone: ListChecks },
       { id: 'administracao', label: 'Administração', icone: ShieldCheck },
       { id: 'modulos', label: 'Módulos', icone: Puzzle },
+      { id: 'cofre', label: 'Cofre de notas', icone: NotebookText },
     ],
   },
 ]
@@ -182,6 +185,7 @@ function ConteudoAba({ abaAtiva }: { abaAtiva: string }) {
     case 'historico': return <Historico />
     case 'monitoramentos': return <PublicacoesOab />
     case 'modulos': return <Modulos />
+    case 'cofre': return <Cofre />
     case 'integracoes/admin': return <Integracoes />
     case 'integracoes': return <Integracoes />  // atalho: administradores vão para Administração › Integrações
     case 'financeiro': return <Financeiro />

@@ -17,6 +17,10 @@ RAIZ = Path(__file__).resolve().parent.parent
 NOTAS = RAIZ / "notas"
 PAGINA = Path(__file__).with_name("cofre.html")
 PORTA = 8765
+# Quem pode ler e gravar o cofre pelo navegador: a página do próprio cofre e o painel do AstraJus
+# (produção e `npm run dev`). As notas ficam só nesta máquina; o painel fala direto com 127.0.0.1.
+ORIGENS = {f"http://127.0.0.1:{PORTA}", f"http://localhost:{PORTA}",
+           "https://191-252-110-22.sslip.io", "http://localhost:5174"}
 LINK = re.compile(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]")
 CODIGO = re.compile(r"```.*?```|`[^`\n]*`", re.S)  # [[x]] dentro de código não é link
 RESUMO = re.compile(r"^---\s*\n(?:.*\n)*?resumo:\s*(.+)\n(?:.*\n)*?---", re.M)
@@ -60,15 +64,34 @@ def caminho_seguro(n: str) -> Path:
 
 
 class Cofre(BaseHTTPRequestHandler):
+    def _origem_ok(self) -> bool:
+        return self.headers.get("Origin") in (None, *ORIGENS)
+
     def _enviar(self, codigo: int, corpo: bytes, tipo: str = "application/json; charset=utf-8"):
         self.send_response(codigo)
         self.send_header("Content-Type", tipo)
         self.send_header("Content-Length", str(len(corpo)))
+        if self.headers.get("Origin") in ORIGENS:  # só o painel do AstraJus lê o cofre de outra origem
+            self.send_header("Access-Control-Allow-Origin", self.headers["Origin"])
+            self.send_header("Vary", "Origin")
         self.end_headers()
         self.wfile.write(corpo)
 
+    def do_OPTIONS(self):
+        if not self._origem_ok():
+            return self._enviar(403, b"")
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", self.headers["Origin"])
+        self.send_header("Access-Control-Allow-Methods", "GET, PUT")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Private-Network", "true")  # site público chamando 127.0.0.1 (Chrome)
+        self.send_header("Vary", "Origin")
+        self.end_headers()
+
     def do_GET(self):
         url = urlparse(self.path)
+        if not self._origem_ok():
+            return self._enviar(403, b'{"erro":"origem recusada"}')
         if url.path == "/":
             self._enviar(200, PAGINA.read_bytes(), "text/html; charset=utf-8")
         elif url.path == "/api/notas":
@@ -78,7 +101,7 @@ class Cofre(BaseHTTPRequestHandler):
 
     def do_PUT(self):
         n = parse_qs(urlparse(self.path).query).get("n", [""])[0]
-        if self.headers.get("Origin") not in (None, f"http://127.0.0.1:{PORTA}", f"http://localhost:{PORTA}"):
+        if not self._origem_ok():
             return self._enviar(403, b'{"erro":"origem recusada"}')  # outra página não grava no cofre
         try:
             alvo = caminho_seguro(n)
