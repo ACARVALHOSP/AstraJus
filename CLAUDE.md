@@ -33,3 +33,10 @@ Quando a sessão trabalha numa branch `claude/<nome>` (e não direto na `astraju
 2. **O `/radix/` não é atualizado por esse merge**: ele só é publicado pelo `deploy-radix.yml`, disparado por push na `astrajus-radix`. Se o merge mexeu em `frontend/`, avance a `astrajus-radix` até a `main` (`git checkout -B astrajus-radix origin/main && git push origin astrajus-radix`, fast-forward) e verifique o `deploy-radix.yml`.
 3. Antes de dizer que o front foi publicado, confira `git rev-list --left-right --count origin/astrajus-radix...origin/main` (esquerda = commits só na radix, direita = só na main). Direita > 0 significa que o `/radix/` está defasado.
 4. Arquivo Python novo na raiz precisa entrar no `COPY` do `Dockerfile` e em `py-modules` do `pyproject.toml`, senão o container não sobe (ex.: `cnj.py`).
+
+## Cofre de notas (`notas/`, estilo Obsidian) — economia de tokens
+A raiz do repositório é um cofre Obsidian (`.obsidian/app.json`); as notas ficam em `notas/`.
+1. **Antes de explorar o código**, leia `notas/INDEX.md` (≈300 tokens) e abra só a nota do assunto. Não leia arquivos inteiros para "entender o projeto".
+2. `notas/mapa-backend.md`, `mapa-frontend.md` e `ferramentas-mcp.md` são **gerados** do código: nunca edite à mão; rode `python scripts/gerar_notas.py` depois de criar/renomear módulo, tela ou `@mcp.tool` (`--checar` só verifica).
+3. Docs grandes (`docs/referencia-tecnica.md`, `TODO.md`, `docs/integracoes.md`): use `grep`, nunca leitura inteira.
+4. Nota nova: copie `notas/_modelo.md`, ≤ 300 palavras, uma área por nota, registre uma linha no `INDEX.md`. Guarde só o que o código não mostra (porquês, armadilhas, decisões).

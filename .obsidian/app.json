@@ -1,0 +1,20 @@
+{
+  "newFileFolderPath": "notas",
+  "newFileLocation": "folder",
+  "attachmentFolderPath": "notas/anexos",
+  "alwaysUpdateLinks": true,
+  "userIgnoreFilters": [
+    "frontend/node_modules/",
+    "node_modules/",
+    "frontend/dist/",
+    ".venv/",
+    "graphify-out/",
+    "output/",
+    "static/",
+    "instalador/",
+    "tpu_dados/",
+    "test_dados/",
+    "cnj_processual.egg-info/",
+    "__pycache__/"
+  ]
+}
