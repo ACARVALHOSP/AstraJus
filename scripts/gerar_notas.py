@@ -58,7 +58,30 @@ def ferramentas_mcp() -> str:
 MAPAS = {"mapa-backend.md": mapa_backend, "mapa-frontend.md": mapa_frontend, "ferramentas-mcp.md": ferramentas_mcp}
 
 
+def hook() -> int:
+    """Hook Stop do Claude Code: ao fim da tarefa, atualiza os mapas e, se mudaram, devolve a vez ao Claude."""
+    import json
+    sys.stderr.reconfigure(encoding="utf-8")  # o Claude Code lê a mensagem em UTF-8; o console do Windows não
+    try:
+        if json.load(sys.stdin).get("stop_hook_active"):
+            return 0  # já é a volta pedida por este hook: não prende o Claude em laço
+    except ValueError:
+        pass
+    velhos = [nome for nome, gerar in MAPAS.items()
+              if not (NOTAS / nome).exists() or (NOTAS / nome).read_text(encoding="utf-8") != gerar()]
+    if not velhos:
+        return 0
+    for nome in velhos:
+        (NOTAS / nome).write_text(MAPAS[nome](), encoding="utf-8", newline="\n")
+    print(f"Cofre: os mapas {', '.join(velhos)} estavam desatualizados e foram regenerados em notas/. "
+          "Confira se alguma nota de área (notas/*.md) também precisa mudar e inclua os mapas no commit desta tarefa.",
+          file=sys.stderr)
+    return 2
+
+
 def main() -> int:
+    if "--hook" in sys.argv:
+        return hook()
     checar = "--checar" in sys.argv
     velhos = []
     for nome, gerar in MAPAS.items():
