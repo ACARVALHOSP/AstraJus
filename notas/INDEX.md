@@ -35,7 +35,7 @@ resumo: Porta de entrada do cofre de notas do AstraJus. Ler isto primeiro; abrir
 - [[CLAUDE]] — deploy e fluxo de branches
 
 ## Ler código sem abrir o arquivo
-`python scripts/cofre.py ler <arquivo>` lista funções e linhas; `ler <arquivo>::<função>` mostra só o trecho. As notas de área indicam as funções-chave; `python scripts/gerar_notas.py --checar` avisa se uma referência deixou de existir.
+`python scripts/cofre.py ler <arquivo>` lista funções e linhas (ou títulos, em `.md`); `ler <arquivo>::<função>` mostra só o trecho de código e `ler "<arquivo.md>#<título>"` só a seção do documento; `buscar <termos>` ranqueia seções. As notas de área indicam as funções-chave; `python scripts/gerar_notas.py --checar` avisa se uma referência deixou de existir.
 
 ## Como criar nota nova
 Copie [[_modelo]], ≤ 300 palavras, uma área por nota, e acrescente uma linha aqui.

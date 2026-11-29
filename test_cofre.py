@@ -1,12 +1,13 @@
 """Cofre de notas: resolução de [[links]], backlinks e bloqueio de caminhos fora do cofre."""
-import importlib.util
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
-_spec = importlib.util.spec_from_file_location("cofre", Path(__file__).parent / "scripts" / "cofre.py")
-cofre = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(cofre)
+sys.path.insert(0, str(Path(__file__).parent / "scripts"))
+import cofre  # noqa: E402
+import cofre_http  # noqa: E402
 
 
 @pytest.fixture
@@ -45,7 +46,7 @@ def test_origens_do_painel(cofre_tmp):
     import urllib.request
     from http.server import ThreadingHTTPServer
 
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), cofre.Cofre)
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), cofre_http.Cofre)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_address[1]}/api/notas"
     try:
@@ -85,3 +86,42 @@ def test_ler_so_o_trecho(cofre_tmp, capsys):
     for ruim in ("mod.py::nao_existe", "../fora.py::x", "mod.py::"):
         with pytest.raises(ValueError):
             cofre.achar_simbolo(ruim)
+
+
+def test_import_leve():
+    """ler/buscar rodam a cada passo do agente: o núcleo não pode puxar o servidor web."""
+    codigo = "import sys; sys.path.insert(0, 'scripts'); import cofre; print('http.server' in sys.modules, 'webbrowser' in sys.modules, 'ast' in sys.modules)"
+    saida = subprocess.run([sys.executable, "-c", codigo], capture_output=True, text=True, cwd=Path(__file__).parent).stdout.split()
+    assert saida == ["False", "False", "False"]
+
+
+DOC = (
+    "---\nresumo: x\n---\nIntro solta\n\n# Guia\n\n## Rotas públicas\ntexto das rotas\n\n"
+    "```\n## isto é código, não título\n```\n\n## Tarifa por hora\no valor da tarifa é copiado\n\n## Outra\nfim\n"
+)
+
+
+def test_secoes_e_ler_secao(cofre_tmp, capsys):
+    (cofre_tmp / "docs" / "guia.md").write_text(DOC, encoding="utf-8")
+    assert [s[0] for s in cofre.secoes(DOC)] == ["(início)", "Guia", "Rotas públicas", "Tarifa por hora", "Outra"]
+    cofre.ler("docs/guia.md#tarifa")  # parcial, sem maiúsculas
+    saida = capsys.readouterr().out
+    assert "o valor da tarifa é copiado" in saida and "texto das rotas" not in saida and "fim" not in saida
+    cofre.ler("docs/guia.md#rotas publicas")  # sem acento; o bloco de código com '##' fica dentro da seção
+    saida = capsys.readouterr().out
+    assert "texto das rotas" in saida and "isto é código" in saida and "Tarifa" not in saida
+    cofre.ler("docs/guia.md")  # esboço de títulos
+    assert "Tarifa por hora  L" in capsys.readouterr().out
+    with pytest.raises(ValueError):
+        cofre.achar_secao("docs/guia.md#nao existe")
+    with pytest.raises(ValueError):
+        cofre.achar_secao("docs/guia.md#o")  # ambíguo: casa com várias seções
+
+
+def test_buscar_ordena_por_relevancia(cofre_tmp, capsys):
+    (cofre_tmp / "docs" / "guia.md").write_text(DOC, encoding="utf-8")
+    cofre.buscar("tarifas")  # plural casa com singular
+    linhas = capsys.readouterr().out.strip().split("\n")
+    assert linhas[0].startswith("docs/guia.md#Tarifa por hora") and len(linhas) == 1
+    cofre.buscar("palavra-inexistente-xyz")
+    assert "nada encontrado" in capsys.readouterr().out
