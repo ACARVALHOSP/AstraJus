@@ -20,7 +20,8 @@ claude_run.json
 # Relatório de auditoria: lista achados de segurança do servidor real. Não é material público.
 relatorio-auditoria.html
 # Estado local de ferramentas do agente (ex: lock de tarefas agendadas), sem relação com o projeto
-.claude/
+.claude/*
+!.claude/settings.json
 # Saída do skill graphify (grafo de conhecimento do código): gerado localmente, não é material do repositório
 /graphify-out/
 # Created by https://www.toptal.com/developers/gitignore/api/python
@@ -205,3 +206,4 @@ backups-integracoes/
 
 # Artefatos de depuração/testes manuais (logs, previews, patches)
 output/
+

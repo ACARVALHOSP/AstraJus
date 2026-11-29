@@ -31,6 +31,8 @@ export default defineConfig({
       '/publicacoes-oab': 'http://localhost:8000',
       '/responsaveis': 'http://localhost:8000',
       '/rascunhos': 'http://localhost:8000',
+      '/modulos': 'http://localhost:8000',
+      '/dossie-antiabusivo': 'http://localhost:8000',
     },
   },
 })

@@ -1,0 +1,29 @@
+.aj-cofre { display: grid; grid-template-columns: 240px minmax(0, 1fr) 220px; gap: var(--space-3); align-items: start; }
+.aj-cofre-lista, .aj-cofre-lado { position: sticky; top: var(--space-3); max-height: calc(100vh - 160px); overflow: auto; }
+.aj-cofre ul { list-style: none; margin: var(--space-1) 0 0; padding: 0; }
+.aj-cofre li button {
+  display: block; width: 100%; text-align: left; padding: 3px 8px; border: 0; border-radius: var(--radius-2);
+  background: none; color: var(--gray-12); font: inherit; font-size: var(--font-size-2); cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.aj-cofre li button:hover, .aj-cofre li button.ativo { background: var(--accent-3); color: var(--accent-11); }
+.aj-cofre li button:focus-visible { outline: 2px solid var(--focus-8); outline-offset: -2px; }
+.aj-cofre-aviso { max-width: 70ch; }
+.aj-cofre-editor textarea { min-height: 60vh; font-family: var(--code-font-family); }
+.aj-cofre-grafo { display: block; width: 100%; height: 65vh; border-radius: var(--radius-3); cursor: grab; }
+.aj-cofre-texto { font-size: var(--font-size-2); line-height: 1.65; max-width: 80ch; }
+.aj-cofre-texto h1 { font-size: var(--font-size-6); margin: 0 0 var(--space-3); }
+.aj-cofre-texto h2 { font-size: var(--font-size-4); margin: var(--space-5) 0 var(--space-2); }
+.aj-cofre-texto h3 { font-size: var(--font-size-3); margin: var(--space-4) 0 var(--space-2); }
+.aj-cofre-texto a { color: var(--accent-11); }
+.aj-cofre-texto a.aj-cofre-faltando { color: var(--gray-10); text-decoration-style: dashed; }
+.aj-cofre-texto code { font-family: var(--code-font-family); background: var(--gray-a3); border-radius: var(--radius-1); padding: 1px 4px; font-size: .92em; }
+.aj-cofre-texto pre { background: var(--gray-a3); border-radius: var(--radius-2); padding: var(--space-3); overflow: auto; }
+.aj-cofre-texto pre code { background: none; padding: 0; }
+.aj-cofre-texto table { border-collapse: collapse; }
+.aj-cofre-texto td, .aj-cofre-texto th { border: 1px solid var(--gray-6); padding: 4px 8px; }
+.aj-cofre-texto blockquote { margin: 0; padding-left: var(--space-3); border-left: 3px solid var(--accent-6); color: var(--gray-11); }
+@media (max-width: 1024px) {
+  .aj-cofre { grid-template-columns: 1fr; }
+  .aj-cofre-lista, .aj-cofre-lado { position: static; max-height: 40vh; }
+}
