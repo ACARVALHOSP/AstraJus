@@ -1,0 +1,15 @@
+{
+  "id": "dossie_antiabusivo",
+  "nome": "Dossiê antiabusivo",
+  "descricao": "Monta, antes de distribuir uma ação de consumo, bancária, de saúde, aérea ou de telefonia, a prova de interesse de agir e de autenticidade que o juiz pode exigir quando vê indício de litigância abusiva (Tema 1198 do STJ): entrevista registrada, procuração específica, documentos, tentativa prévia, foro, ação repetida, faixa de dano moral do TJSP e conferência das citações no DataJud. Gera a notificação prévia e o anexo da inicial (este só com o checklist completo).",
+  "versao": "1.0.0",
+  "ativo_por_padrao": true,
+  "aba": { "id": "dossie_antiabusivo", "rotulo": "Dossiê antiabusivo", "grupo": "trabalho", "icone": "FileCheck" },
+  "area_permissao": "casos",
+  "permissoes": {},
+  "ferramentas": ["verificar_citacoes", "avaliar_dossie_antiabusivo"],
+  "ferramentas_consulta": ["verificar_citacoes", "avaliar_dossie_antiabusivo"],
+  "rotas_http": ["/dossie-antiabusivo"],
+  "dependencias": ["jurisprudencia"],
+  "tabelas": ["dossies_antiabusivos", "dossie_faixas_dano"]
+}

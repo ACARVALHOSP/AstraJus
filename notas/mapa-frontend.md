@@ -31,5 +31,6 @@ Telas em `frontend/src/routes` (arquivo · nº de linhas · subpasta de componen
 ## Módulos opcionais (`frontend/src/modulos`)
 
 - [cacador_alvaras/](../frontend/src/modulos/cacador_alvaras)
+- [dossie_antiabusivo/](../frontend/src/modulos/dossie_antiabusivo)
 - [jurimetria/](../frontend/src/modulos/jurimetria)
 - [jurisprudencia/](../frontend/src/modulos/jurisprudencia)

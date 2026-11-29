@@ -2024,6 +2024,7 @@ class RegistroDeToolsTest(unittest.TestCase):
             "perfil_decisorio_magistrado", "status_apis", "consultar_processo_unificado", "renovar_monitoramento",
             "buscar_processos_datajud", "consultar_movimentos_datajud", "consultar_tpu",
             "cacar_alvaras", "listar_alvaras", "consultar_jurisprudencia_tjsp",
+            "verificar_citacoes", "avaliar_dossie_antiabusivo",
         })
 
 

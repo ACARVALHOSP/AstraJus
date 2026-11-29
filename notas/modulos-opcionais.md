@@ -9,7 +9,9 @@ arquivos: [modulos, frontend/src/modulos/registro.ts]
 **Onde está:**
 - Backend: [modulos/](../modulos) — `registro.py`, `nucleo.py`, `contrato.py` e uma pasta por módulo com `manifest.json` (ver `modulos/README.md`).
 - Frontend: [registro.ts](../frontend/src/modulos/registro.ts) acha `frontend/src/modulos/<id>/index.tsx` por glob.
-- Módulos: `jurimetria` (CJPG/TJSP, perfil de magistrado), `jurisprudencia` (TJSP), `cacador_alvaras`, `triagem` (ver [[monitoramento-publicacoes]]).
+- Módulos: `jurimetria` (CJPG/TJSP, perfil de magistrado), `jurisprudencia` (TJSP), `cacador_alvaras`, `triagem` (ver [[monitoramento-publicacoes]]), `dossie_antiabusivo` (Tema 1198 do STJ; depende de `jurisprudencia`).
+
+**Dossiê antiabusivo — decisões:** o anexo da inicial só sai com o checklist completo (não virar fábrica de ações) e nunca leva as respostas da entrevista (sigilo); só informa data e quem registrou. A faixa de dano moral vem das ementas do TJSP: o termo de busca leva "R$" porque sem isso quase nenhuma ementa traz valor (2 de 30 contra 20 de 30). Citação com número CNJ é conferida no DataJud com teto de 60 s por número (sobrecarregado, ele repete por minutos); súmula, tema e REsp ficam para conferência manual.
 
 **Regra:** o servidor diz quais módulos existem, estão ligados e onde aparecem no menu; módulo novo = pasta nova, sem mexer no `App`.
 
