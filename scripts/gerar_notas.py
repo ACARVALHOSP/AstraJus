@@ -58,6 +58,22 @@ def ferramentas_mcp() -> str:
 MAPAS = {"mapa-backend.md": mapa_backend, "mapa-frontend.md": mapa_frontend, "ferramentas-mcp.md": ferramentas_mcp}
 
 
+REF = re.compile(r"`([\w/.\-]+\.(?:py|tsx?|mjs))::([\w.]+)`")
+
+
+def refs_quebradas() -> list[str]:
+    """Referências `arquivo::função` das notas à mão que o código não tem mais (função renomeada ou apagada)."""
+    import cofre  # mesma pasta (scripts/); é o mesmo resolvedor do comando `cofre.py ler`
+    ruins = []
+    for p in sorted(NOTAS.glob("*.md")):
+        for arq, simbolo in REF.findall(p.read_text(encoding="utf-8")):
+            try:
+                cofre.achar_simbolo(f"{arq}::{simbolo}")
+            except ValueError as e:
+                ruins.append(f"{p.name} → {e}")
+    return ruins
+
+
 def hook() -> int:
     """Hook Stop do Claude Code: ao fim da tarefa, atualiza os mapas e, se mudaram, devolve a vez ao Claude."""
     import json
@@ -69,17 +85,23 @@ def hook() -> int:
         pass
     velhos = [nome for nome, gerar in MAPAS.items()
               if not (NOTAS / nome).exists() or (NOTAS / nome).read_text(encoding="utf-8") != gerar()]
-    if not velhos:
+    quebradas = refs_quebradas()
+    if not velhos and not quebradas:
         return 0
     for nome in velhos:
         (NOTAS / nome).write_text(MAPAS[nome](), encoding="utf-8", newline="\n")
-    print(f"Cofre: os mapas {', '.join(velhos)} estavam desatualizados e foram regenerados em notas/. "
-          "Confira se alguma nota de área (notas/*.md) também precisa mudar e inclua os mapas no commit desta tarefa.",
-          file=sys.stderr)
+    avisos = []
+    if velhos:
+        avisos.append(f"os mapas {', '.join(velhos)} estavam desatualizados e foram regenerados em notas/ "
+                      "(inclua-os no commit desta tarefa; confira se alguma nota de área também precisa mudar)")
+    if quebradas:
+        avisos.append("referências `arquivo::função` que não existem mais, corrija nas notas: " + "; ".join(quebradas))
+    print("Cofre: " + ". ".join(avisos) + ".", file=sys.stderr)
     return 2
 
 
 def main() -> int:
+    sys.stdout.reconfigure(encoding="utf-8")
     if "--hook" in sys.argv:
         return hook()
     checar = "--checar" in sys.argv
@@ -93,7 +115,10 @@ def main() -> int:
             if not checar:
                 alvo.write_text(texto, encoding="utf-8", newline="\n")
     print(("desatualizados: " if checar else "atualizados: ") + (", ".join(velhos) or "nenhum"))
-    return 1 if checar and velhos else 0
+    quebradas = refs_quebradas()
+    for q in quebradas:
+        print("referência quebrada:", q)
+    return 1 if checar and (velhos or quebradas) else 0
 
 
 if __name__ == "__main__":

@@ -67,3 +67,21 @@ def test_origens_do_painel(cofre_tmp):
         assert not (cofre_tmp / "notas" / "invasao.md").exists()
     finally:
         srv.shutdown()
+
+
+def test_ler_so_o_trecho(cofre_tmp, capsys):
+    (cofre_tmp / "mod.py").write_text(
+        "def solta():\n    return 1\n\n\n@decorador\nclass Repo:\n    def criar(self):\n        return 2\n\n    def listar(self):\n        return 3\n",
+        encoding="utf-8")
+    (cofre_tmp / "tela.tsx").write_text(
+        "import x from 'y'\n\nexport default function Tela() {\n  return 1\n}\n\nconst util = () => {\n  return 2\n}\n", encoding="utf-8")
+    assert cofre.simbolos(cofre_tmp / "mod.py") == {"solta": (1, 2), "Repo": (5, 11), "Repo.criar": (7, 8), "Repo.listar": (10, 11)}
+    assert cofre.simbolos(cofre_tmp / "tela.tsx") == {"Tela": (3, 5), "util": (7, 9)}
+    cofre.ler("mod.py::criar")  # aceita só o nome do método quando é único
+    saida = capsys.readouterr().out
+    assert "def criar" in saida and "return 2" in saida and "listar" not in saida and "solta" not in saida
+    cofre.ler("tela.tsx::util")
+    assert "const util" in capsys.readouterr().out
+    for ruim in ("mod.py::nao_existe", "../fora.py::x", "mod.py::"):
+        with pytest.raises(ValueError):
+            cofre.achar_simbolo(ruim)

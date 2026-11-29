@@ -13,6 +13,8 @@ arquivos: [modulos, frontend/src/modulos/registro.ts]
 
 **Regra:** o servidor diz quais módulos existem, estão ligados e onde aparecem no menu; módulo novo = pasta nova, sem mexer no `App`.
 
+**Trechos-chave** (`python scripts/cofre.py ler <ref>` mostra só a função, sem abrir o arquivo): `modulos/registro.py::RegistroModulos.definir_ativo` · `modulos/registro.py::RegistroModulos.despachar_http`
+
 Testes: `test_modulos.py`, `test_jurimetria_*.py`, `test_cacador_alvaras.py`.
 
 Ligações: [[INDEX]] · [[frontend]]

@@ -17,6 +17,8 @@ arquivos: [frontend/src/App.tsx, frontend/src/api, DESIGN.md]
 
 **Armadilhas:** `confirmarSaida` (em `AlteracoesPendentes`) protege formulários com edição não salva — usar em telas de cadastro.
 
+**Trechos-chave** (`python scripts/cofre.py ler <ref>` mostra só a função, sem abrir o arquivo): `frontend/src/AlteracoesPendentes.tsx::confirmarSaida` · `frontend/src/CabecalhoPagina.tsx::CabecalhoPagina`
+
 Testes: `test_prazos.mjs`, `test_interface.py` e os `*.cjs` da raiz.
 
 Ligações: [[INDEX]] · [[deploy]] · [[modulos-opcionais]]

@@ -16,6 +16,8 @@ arquivos: [automacoes.py, regras_responsavel.py, notificacoes.py, emails_html.py
 - Notificações guardam referências, nunca inteiro teor nem tokens.
 - E-mail é feito para cliente de e-mail: tabelas, estilo inline, 560 px, texto puro junto.
 
+**Trechos-chave** (`python scripts/cofre.py ler <ref>` mostra só a função, sem abrir o arquivo): `automacoes.py::avisar_processos_parados` · `regras_responsavel.py::resolver_responsavel` · `regras_responsavel.py::aplicar` · `notificacoes.py::registrar_evento`
+
 Testes: `test_automacoes.py`, `test_regras_responsavel.py`, `test_notificacoes*.py`, `test_resumo_publicacoes.py`.
 
 Ligações: [[INDEX]] · [[monitoramento-publicacoes]]

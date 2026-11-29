@@ -14,6 +14,8 @@ arquivos: [usuarios_admin.py, deploy_token_admin.py, frontend/src/routes/Acesso.
 - No frontend, só o 401 apaga o token salvo; falha passageira reconecta sozinha.
 - Compatível com dados legados de `usuarios.json` (fora do git).
 
+**Trechos-chave** (`python scripts/cofre.py ler <ref>` mostra só a função, sem abrir o arquivo): `usuarios_admin.py::permissoes_efetivas` · `usuarios_admin.py::exigencia_rota` · `usuarios_admin.py::validar_token_admin` · `usuarios_admin.py::gerar_token_admin`
+
 Testes: `test_usuarios_admin.py`, `test_usuarios_acoes.py`, `test_permissoes.py`, `test_perfil_sessao.py`, `test_deploy_token_admin.py`.
 
 Ligações: [[INDEX]] · [[CONTEXT]]

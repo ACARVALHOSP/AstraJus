@@ -22,6 +22,8 @@ arquivos: [monitoramento_runtime.py, triagem.py, autocadastro.py, polos.py, db.p
 
 **Armadilhas:** SMTP não garante "exatamente uma vez": queda entre envio e commit pode repetir e-mail.
 
+**Trechos-chave** (`python scripts/cofre.py ler <ref>` mostra só a função, sem abrir o arquivo): `monitoramento_runtime.py::Repositorio.executar` · `monitoramento_runtime.py::Repositorio.ingerir` · `polos.py::cliente_da_parte` · `polos.py::destino_da_publicacao` · `triagem.py::anonimizar` · `autocadastro.py::Autocadastro.executar` · `server.py::_autocadastrar_rascunhos`
+
 Testes: `test_monitoramento_confiavel.py`, `test_triagem.py`, `test_autocadastro.py`, `test_polos*.py`, `test_publicacoes_filtros.py`, `test_origem_djen.py`.
 
 Ligações: [[INDEX]] · [[prazos]] · [[automacoes-avisos]]

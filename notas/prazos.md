@@ -15,6 +15,8 @@ arquivos: [regras_prazo.py, prazos_contraprova.py, dossie_prazo.py, frontend/src
 
 **Regras:** a contraprova é independente de propósito — não reaproveitar a função de cálculo da tela nela.
 
+**Trechos-chave** (`python scripts/cofre.py ler <ref>` mostra só a função, sem abrir o arquivo): `prazos_contraprova.py::contar_prazo` · `prazos_contraprova.py::verificar` · `dossie_prazo.py::coletar` · `dossie_prazo.py::montar_docx` · `regras_prazo.py::validar_regra`
+
 Testes: `test_regras_prazo*.py`, `test_prazos_contraprova.py`, `test_dossie_prazo.py`, `test_prazos.mjs`.
 
 Ligações: [[INDEX]] · [[mapa-backend]]

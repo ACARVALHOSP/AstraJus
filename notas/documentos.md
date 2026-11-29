@@ -12,6 +12,8 @@ arquivos: [documentos.py, frontend/src/routes/Documentos.tsx]
 
 **Armadilhas:** a conversão em PDF depende do LibreOffice instalado no container.
 
+**Trechos-chave** (`python scripts/cofre.py ler <ref>` mostra só a função, sem abrir o arquivo): `documentos.py::preencher` · `documentos.py::enviar_para_assinatura` · `documentos.py::converter_pdf`
+
 Testes: `test_documentos.py`, `test_documentos_http.py`.
 
 Ligações: [[INDEX]] · [[integracoes]] · [[prazos]] (o dossiê do prazo também gera DOCX)

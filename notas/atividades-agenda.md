@@ -15,6 +15,8 @@ arquivos: [agenda_atividades.py, google_integracao.py, frontend/src/routes/ativi
 - Nenhuma transação SQLite fica aberta durante acesso ao Google.
 - Um lease impede dois processadores ao mesmo tempo; IDs estáveis e ETags tornam a retomada segura após interrupção.
 
+**Trechos-chave** (`python scripts/cofre.py ler <ref>` mostra só a função, sem abrir o arquivo): `agenda_atividades.py::processar` · `agenda_atividades.py::sincronizar` · `google_integracao.py::criar_evento_vinculado`
+
 Testes: `test_agenda_atividades.py`, `test_atividades_globais.py`, `test_alertas_prazo.py`.
 
 Ligações: [[INDEX]] · [[integracoes]] · [[prazos]]

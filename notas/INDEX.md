@@ -34,5 +34,8 @@ resumo: Porta de entrada do cofre de notas do AstraJus. Ler isto primeiro; abrir
 - [[docs/integracoes|integrações]] — Asaas, Google, ZapSign, SMTP (≈12 KB)
 - [[CLAUDE]] — deploy e fluxo de branches
 
+## Ler código sem abrir o arquivo
+`python scripts/cofre.py ler <arquivo>` lista funções e linhas; `ler <arquivo>::<função>` mostra só o trecho. As notas de área indicam as funções-chave; `python scripts/gerar_notas.py --checar` avisa se uma referência deixou de existir.
+
 ## Como criar nota nova
 Copie [[_modelo]], ≤ 300 palavras, uma área por nota, e acrescente uma linha aqui.

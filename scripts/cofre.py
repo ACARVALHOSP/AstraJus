@@ -4,7 +4,10 @@ Uso:
   python scripts/cofre.py                  abre o cofre no navegador (http://127.0.0.1:8765)
   python scripts/cofre.py buscar <termo>   lista notas que citam o termo: nome — resumo (barato em tokens)
   python scripts/cofre.py links <nota>     links de saída e backlinks de uma nota
+  python scripts/cofre.py ler <arquivo>    esboço do arquivo: funções/classes e linhas (barato)
+  python scripts/cofre.py ler <arquivo>::<funcao>   só o código daquela função (ex.: db.py::Classe.metodo)
 """
+import ast
 import json
 import re
 import sys
@@ -131,9 +134,73 @@ def links(alvo: str) -> None:
     print("backlinks:", ", ".join(n["backlinks"]) or "—")
 
 
+TS_SIMBOLO = re.compile(r"^(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\*?\s+(\w+)|(?:const|let|class)\s+(\w+))", re.M)
+
+
+def simbolos(arquivo: Path) -> dict[str, tuple[int, int]]:
+    """Funções e classes de um arquivo: nome -> (linha inicial, linha final). Métodos como Classe.metodo."""
+    texto = arquivo.read_text(encoding="utf-8")
+    achados: dict[str, tuple[int, int]] = {}
+    if arquivo.suffix == ".py":
+        def visita(nos, prefixo=""):
+            for n in nos:
+                if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    nome = prefixo + n.name
+                    achados[nome] = (min([n.lineno, *(d.lineno for d in n.decorator_list)]), n.end_lineno)
+                    if isinstance(n, ast.ClassDef):
+                        visita(n.body, nome + ".")
+        visita(ast.parse(texto).body)
+    elif arquivo.suffix in (".ts", ".tsx", ".js", ".mjs"):
+        # shortcut: só símbolos na coluna 0, e o trecho vai até o próximo símbolo; trocar por parser TS se precisar de mais precisão.
+        total = texto.count("\n") + 1
+        marcas = [(texto.count("\n", 0, m.start()) + 1, m.group(1) or m.group(2)) for m in TS_SIMBOLO.finditer(texto)]
+        linhas = texto.split("\n")
+        for i, (ini, nome) in enumerate(marcas):
+            fim = (marcas[i + 1][0] - 1) if i + 1 < len(marcas) else total
+            while fim > ini and not linhas[fim - 1].strip():
+                fim -= 1
+            achados[nome] = (ini, fim)
+    return achados
+
+
+def achar_simbolo(ref: str) -> tuple[Path, str, tuple[int, int]]:
+    """'arquivo::simbolo' -> (arquivo, nome, (ini, fim)). Aceita só o nome do método se for único no arquivo."""
+    caminho, _, nome = ref.partition("::")
+    arq = (RAIZ / caminho).resolve()
+    if not arq.is_relative_to(RAIZ.resolve()) or not arq.is_file() or ".venv" in arq.parts or "node_modules" in arq.parts:
+        raise ValueError(f"arquivo inválido: {caminho}")
+    todos = simbolos(arq)
+    if nome in todos:
+        return arq, nome, todos[nome]
+    parecidos = [k for k in todos if k.endswith("." + nome)]
+    if len(parecidos) == 1:
+        return arq, parecidos[0], todos[parecidos[0]]
+    raise ValueError(f"símbolo '{nome}' não encontrado em {caminho}" + (f"; talvez: {', '.join(parecidos)}" if parecidos else ""))
+
+
+def ler(ref: str) -> None:
+    """Sem '::' lista o esboço do arquivo (nome e linhas); com '::' imprime só aquele trecho."""
+    if "::" not in ref:
+        arq = (RAIZ / ref).resolve()
+        if not arq.is_relative_to(RAIZ.resolve()) or not arq.is_file():
+            sys.exit(f"arquivo inválido: {ref}")
+        for nome, (ini, fim) in simbolos(arq).items():
+            print(f"{nome}  L{ini}-{fim} ({fim - ini + 1} linhas)")
+        return
+    try:
+        arq, nome, (ini, fim) = achar_simbolo(ref)
+    except ValueError as e:
+        sys.exit(str(e))
+    linhas = arq.read_text(encoding="utf-8").split("\n")[ini - 1:fim]
+    print(f"# {arq.relative_to(RAIZ).as_posix()}::{nome}  L{ini}-{fim}")
+    print("\n".join(linhas))
+
+
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     args = sys.argv[1:]
+    if args[:1] == ["ler"] and len(args) > 1:
+        return ler(args[1])
     if args[:1] == ["buscar"] and len(args) > 1:
         return buscar(" ".join(args[1:]))
     if args[:1] == ["links"] and len(args) > 1:

@@ -16,6 +16,8 @@ arquivos: [financeiro_juridico.py, contratos_honorarios.py, horas.py, asaas_inte
 - O valor/hora é **copiado** no lançamento ao criar: mudar a tarifa não altera horas antigas. Hora faturada fica travada.
 - `asaas_integracao.py` não conhece caso/cliente nem onde a chave fica; `server.py` passa o cliente HTTP e a api_key.
 
+**Trechos-chave** (`python scripts/cofre.py ler <ref>` mostra só a função, sem abrir o arquivo): `horas.py::Repositorio.criar` · `horas.py::Repositorio.definir_tarifa` · `horas.py::Repositorio.faturar` · `contratos_honorarios.py::Repositorio.ativar` · `financeiro_juridico.py::inadimplencia` · `asaas_integracao.py::criar_cobranca`
+
 Testes: `test_financeiro_juridico.py`, `test_contratos_honorarios.py`, `test_horas*.py`, `test_pagamentos_painel.py`, `test_preferencias_cobrancas.py`.
 
 Ligações: [[INDEX]] · [[integracoes]] · [[clientes-processos]]

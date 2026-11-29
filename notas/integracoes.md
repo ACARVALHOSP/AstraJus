@@ -18,6 +18,8 @@ arquivos: [integracoes.py, integracoes_http.py, google_integracao.py]
 - Um escritório só por implantação — não é multi-tenant.
 - `RegistroIntegracaoGoogle` (db.py) é legado, mantido para migração.
 
+**Trechos-chave** (`python scripts/cofre.py ler <ref>` mostra só a função, sem abrir o arquivo): `integracoes.py::Cofre.ativar` · `integracoes.py::Cofre.valor` · `integracoes_http.py::callback`
+
 Testes: `test_integracoes.py`, `test_pasta_drive.py`, `test_brevo.py`.
 
 Ligações: [[INDEX]] · [[financeiro]] · [[atividades-agenda]] · [[documentos]]

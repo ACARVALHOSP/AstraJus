@@ -17,6 +17,8 @@ arquivos: [db.py, polos.py, nomes.py, frontend/src/routes/casos, frontend/src/ro
 - "Última movimentação" vem dos eventos do processo — não gravar auditoria lá (ver [[automacoes-avisos]]).
 - Processos em rascunho (autocadastro) ficam fora de `listar_casos`.
 
+**Trechos-chave** (`python scripts/cofre.py ler <ref>` mostra só a função, sem abrir o arquivo): `nomes.py::normalizar` · `nomes.py::precisa_normalizar` · `db.py::RegistroClientesCasos.definir_responsavel_se_vazio` · `db.py::RegistroClientesCasos.confirmar_rascunho`
+
 Testes: `test_processos.py`, `test_cadastro_cliente.py`, `test_clientes_lote*.py`, `test_nomes.py`, `test_excluir_caso.py`, `test_duplicacao.py`, `test_vinculos_data.py`, `test_processo_parado.py`.
 
 Ligações: [[INDEX]] · [[monitoramento-publicacoes]] · [[financeiro]]

@@ -15,6 +15,8 @@ arquivos: [server.py, cnj.py, tpu.py, db.py]
 
 **Regras:** `consultar_processo_unificado` junta DataJud (capa + movimentos) com DJEN (partes e advogados). Feriados forenses alimentam [[prazos]].
 
+**Trechos-chave** (`python scripts/cofre.py ler <ref>` mostra só a função, sem abrir o arquivo): `cnj.py::validar_cnj` · `cnj.py::dv_valido` · `tpu.py::buscar` · `server.py::consultar_processo_unificado` · `server.py::status_apis`
+
 Testes: `test_cnj.py`, `test_tpu.py`, `test_datajud_*.py`, `test_capa_fontes.py`.
 
 Ligações: [[INDEX]] · [[monitoramento-publicacoes]]
