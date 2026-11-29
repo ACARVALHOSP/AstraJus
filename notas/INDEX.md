@@ -11,7 +11,19 @@ resumo: Porta de entrada do cofre de notas do AstraJus. Ler isto primeiro; abrir
 - [[ferramentas-mcp]] — ferramentas `@mcp.tool` do `server.py`
 
 ## Áreas (notas curtas, escritas à mão)
+- [[consultas-cnj]] — DataJud, DJEN, TPU, número CNJ, ferramentas MCP
+- [[monitoramento-publicacoes]] — monitoramento DJEN, captura por OAB, triagem, autocadastro
 - [[prazos]] — Prazo Blindado: regras, contraprova, dossiê
+- [[clientes-processos]] — contatos, clientes, casos, polos, nomes
+- [[atividades-agenda]] — atividades, agenda, Google Calendar
+- [[financeiro]] — lançamentos, contratos de honorários, horas, Asaas
+- [[documentos]] — modelos DOCX, PDF, assinatura ZapSign
+- [[integracoes]] — segredos cifrados, OAuth Google
+- [[usuarios-acesso]] — perfis, permissões, credencial admin
+- [[automacoes-avisos]] — rotinas, regras de responsável, notificações, e-mails
+- [[modulos-opcionais]] — jurimetria, jurisprudência, caçador de alvarás
+- [[frontend]] — React/Radix, padrões visuais, interface legada
+- [[deploy]] — pipelines, branches, armadilhas do container
 
 ## Documentos de referência da raiz (grandes: preferir grep)
 - [[CONTEXT]] — glossário do domínio (≈5 KB)

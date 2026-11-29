@@ -35,7 +35,7 @@ Quando a sessão trabalha numa branch `claude/<nome>` (e não direto na `astraju
 4. Arquivo Python novo na raiz precisa entrar no `COPY` do `Dockerfile` e em `py-modules` do `pyproject.toml`, senão o container não sobe (ex.: `cnj.py`).
 
 ## Cofre de notas (`notas/`) — economia de tokens
-O cofre é nosso próprio "Obsidian": `python scripts/cofre.py` abre a interface (http://127.0.0.1:8765) com busca, [[links]], backlinks, grafo e edição. Ele também indexa os `.md` da raiz e de `docs/`.
+O cofre é nosso próprio "Obsidian": `python scripts/cofre.py` abre a interface (http://127.0.0.1:8765) com busca, links `[[nota]]`, backlinks, grafo e edição. Ele também indexa os `.md` da raiz e de `docs/`.
 1. **Antes de explorar o código**, rode `python scripts/cofre.py buscar <termo>` (devolve só `nota — resumo`) ou leia `notas/INDEX.md` (≈300 tokens), e abra só a nota necessária. `python scripts/cofre.py links <nota>` mostra links e backlinks sem abrir arquivos.
 2. `notas/mapa-backend.md`, `mapa-frontend.md` e `ferramentas-mcp.md` são **gerados** do código: nunca edite à mão; rode `python scripts/gerar_notas.py` depois de criar/renomear módulo, tela ou `@mcp.tool` (`--checar` só verifica).
 3. Docs grandes (`docs/referencia-tecnica.md`, `TODO.md`, `docs/integracoes.md`): use `grep`, nunca leitura inteira.

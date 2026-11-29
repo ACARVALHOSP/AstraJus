@@ -18,6 +18,7 @@ NOTAS = RAIZ / "notas"
 PAGINA = Path(__file__).with_name("cofre.html")
 PORTA = 8765
 LINK = re.compile(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]")
+CODIGO = re.compile(r"```.*?```|`[^`\n]*`", re.S)  # [[x]] dentro de código não é link
 RESUMO = re.compile(r"^---\s*\n(?:.*\n)*?resumo:\s*(.+)\n(?:.*\n)*?---", re.M)
 
 
@@ -37,7 +38,7 @@ def carregar() -> dict[str, dict]:
     for p in arquivos():
         texto = p.read_text(encoding="utf-8")
         m = RESUMO.match(texto)
-        notas[nome(p)] = {"cofre": p.is_relative_to(NOTAS), "texto": texto, "resumo": m.group(1).strip() if m else "", "links": LINK.findall(texto)}
+        notas[nome(p)] = {"cofre": p.is_relative_to(NOTAS), "texto": texto, "resumo": m.group(1).strip() if m else "", "links": LINK.findall(CODIGO.sub("", texto))}
     por_base = {n.rsplit("/", 1)[-1].lower(): n for n in notas}
     for n in notas.values():  # [[x]] resolve pelo caminho exato ou pelo nome do arquivo
         n["links"] = sorted({alvo if alvo in notas else por_base.get(alvo.strip().lower().rsplit("/", 1)[-1], alvo.strip())

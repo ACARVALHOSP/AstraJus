@@ -14,7 +14,7 @@ def cofre_tmp(tmp_path, monkeypatch):
     (tmp_path / "notas").mkdir()
     (tmp_path / "docs").mkdir()
     (tmp_path / "notas" / "INDEX.md").write_text("---\nresumo: entrada\n---\n[[prazos]] [[CONTEXT|glossário]] [[docs/ref#x]] [[nova]]", encoding="utf-8")
-    (tmp_path / "notas" / "prazos.md").write_text("ver [[index]]", encoding="utf-8")
+    (tmp_path / "notas" / "prazos.md").write_text("ver [[index]] e `[[codigo]]`\n```\n[[bloco]]\n```", encoding="utf-8")
     (tmp_path / "CONTEXT.md").write_text("# glossário", encoding="utf-8")
     (tmp_path / "docs" / "ref.md").write_text("ref", encoding="utf-8")
     monkeypatch.setattr(cofre, "RAIZ", tmp_path)

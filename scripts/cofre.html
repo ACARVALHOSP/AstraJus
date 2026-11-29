@@ -93,7 +93,8 @@ function abrir(k) {
     return listar()
   }
   $('resumo').textContent = n.resumo
-  const corpo = n.texto.replace(/^---\n[\s\S]*?\n---\n/, '').replace(/\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]/g, (_, alvo, rotulo) => {
+  const corpo = n.texto.replace(/^---\n[\s\S]*?\n---\n/, '').replace(/(```[\s\S]*?```|`[^`\n]*`)|\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]/g, (inteiro, codigo, alvo, rotulo) => {
+    if (codigo) return inteiro  // [[x]] dentro de código fica como texto
     const r = resolver(alvo)
     return `<a class="wl${notas[r] ? '' : ' faltando'}" href="#${encodeURIComponent(r)}">${escapar(rotulo || alvo)}</a>`
   })
