@@ -96,19 +96,18 @@ export default function ProcessoPublicacao({ publicacao, onClose, onConcluido }:
       const tribunal = publicacao.dados?.siglaTribunal?.toLowerCase() || siglaTribunalPorNumero(numero)
       // Do not overwrite an existing process cover on a simple link. New covers are enriched automatically.
       if (!escolhido && tribunal) {
-        setEtapaIndice(1)
-        const capa = await enviarJson<{ aviso?: string }>(cliente, `/casos/${encodeURIComponent(caso.id)}/processos/${numero}/capa/atualizar`, { tribunal })
-        if (capa.aviso) throw new Error(`Processo criado e vinculado. A capa requer revisão: ${capa.aviso}. Use Tentar novamente para completar a consulta.`)
+        // Em segundo plano: DataJud lento não pode prender o diálogo depois de vincular.
+        void enviarJson(cliente, `/casos/${encodeURIComponent(caso.id)}/processos/${numero}/capa/atualizar`, { tribunal }).catch(() => {})
       }
       if (!escolhido && !tribunal) throw new Error('Processo criado e vinculado; tribunal não identificado. Complete a capa no cadastro do processo.')
       const semPasta = !escolhido && caso.pasta_drive === 'falhou' ? ' A pasta no Google Drive não foi criada: abra o processo e use "Criar pasta no Drive".' : ''
-      onConcluido((escolhido ? 'Publicação vinculada. O estado de revisão foi preservado.' : 'Processo criado e capa preenchida. A publicação permanece disponível para revisão.') + semPasta)
+      onConcluido((escolhido ? 'Publicação vinculada. O estado de revisão foi preservado.' : 'Processo criado e vinculado. A capa será preenchida em segundo plano (DataJud/DJEN); a publicação permanece disponível para revisão.') + semPasta)
     } catch (e) { setErro((e as Error).message) } finally { trava.current = false; setSalvando(false); setEtapaIndice(-1) }
   }
 
   const passos = escolhido
     ? ['Vinculando a publicação ao processo']
-    : ['Criando o processo e vinculando a publicação', 'Preenchendo a capa com DataJud e DJEN (pode levar até 2 minutos)']
+    : ['Criando o processo e vinculando a publicação']
 
   return (
     <Dialog.Root open onOpenChange={(open) => { if (!open && !salvando) onClose() }}>
@@ -197,7 +196,7 @@ export default function ProcessoPublicacao({ publicacao, onClose, onConcluido }:
           <Flex gap="3" mt="2" justify="end">
             <Button variant="soft" color="gray" disabled={salvando} onClick={onClose}>Cancelar</Button>
             <Button loading={salvando} disabled={carregando || numero.length !== 20} onClick={concluir}>
-              {processoCriado ? 'Tentar novamente' : escolhido ? 'Confirmar vínculo' : 'Criar processo e preencher capa'}
+              {processoCriado ? 'Tentar novamente' : escolhido ? 'Confirmar vínculo' : 'Criar processo'}
             </Button>
           </Flex>
         </Flex>
