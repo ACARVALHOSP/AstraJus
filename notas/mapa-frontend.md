@@ -12,7 +12,6 @@ Telas em `frontend/src/routes` (arquivo · nº de linhas · subpasta de componen
 - [Agenda.tsx](../frontend/src/routes/Agenda.tsx) (320)
 - [Atividades.tsx](../frontend/src/routes/Atividades.tsx) (495) · [atividades/](../frontend/src/routes/atividades)
 - [Casos.tsx](../frontend/src/routes/Casos.tsx) (193) · [casos/](../frontend/src/routes/casos)
-- [Cofre.tsx](../frontend/src/routes/Cofre.tsx) (237)
 - [Contatos.tsx](../frontend/src/routes/Contatos.tsx) (85) · [contatos/](../frontend/src/routes/contatos)
 - [Documentos.tsx](../frontend/src/routes/Documentos.tsx) (510)
 - [Financeiro.tsx](../frontend/src/routes/Financeiro.tsx) (520) · [financeiro/](../frontend/src/routes/financeiro)

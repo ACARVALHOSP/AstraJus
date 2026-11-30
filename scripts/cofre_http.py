@@ -10,10 +10,8 @@ import cofre
 
 PAGINA = Path(__file__).with_name("cofre.html")
 PORTA = 8765
-# Quem pode ler e gravar o cofre pelo navegador: a página do próprio cofre e o painel do AstraJus
-# (produção e `npm run dev`). As notas ficam só nesta máquina; o painel fala direto com 127.0.0.1.
-ORIGENS = {f"http://127.0.0.1:{PORTA}", f"http://localhost:{PORTA}",
-           "https://191-252-110-22.sslip.io", "http://localhost:5174"}
+# Só a página do próprio cofre lê e grava pelo navegador; qualquer outro site (Origin) é recusado.
+ORIGENS = {f"http://127.0.0.1:{PORTA}", f"http://localhost:{PORTA}"}
 
 
 class Cofre(BaseHTTPRequestHandler):
@@ -24,22 +22,8 @@ class Cofre(BaseHTTPRequestHandler):
         self.send_response(codigo)
         self.send_header("Content-Type", tipo)
         self.send_header("Content-Length", str(len(corpo)))
-        if self.headers.get("Origin") in ORIGENS:  # só o painel do AstraJus lê o cofre de outra origem
-            self.send_header("Access-Control-Allow-Origin", self.headers["Origin"])
-            self.send_header("Vary", "Origin")
         self.end_headers()
         self.wfile.write(corpo)
-
-    def do_OPTIONS(self):
-        if not self._origem_ok():
-            return self._enviar(403, b"")
-        self.send_response(204)
-        self.send_header("Access-Control-Allow-Origin", self.headers["Origin"])
-        self.send_header("Access-Control-Allow-Methods", "GET, PUT")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
-        self.send_header("Access-Control-Allow-Private-Network", "true")  # site público chamando 127.0.0.1 (Chrome)
-        self.send_header("Vary", "Origin")
-        self.end_headers()
 
     def do_GET(self):
         url = urlparse(self.path)
