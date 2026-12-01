@@ -6,14 +6,14 @@ import {
   Select, Skeleton, Tabs, Text,
 } from '@radix-ui/themes'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Info, Plus, RefreshCw } from 'lucide-react'
+import { AlertTriangle, Info, Plus, RefreshCw, Rocket } from 'lucide-react'
 import { useCliente } from '../api/ClienteContext'
 import { useNavegacao } from '../api/NavegacaoContext'
 import { usePerfil } from '../api/PerfilContext'
 import { buscarJson, enviarJson } from '../api/rest'
 import { ErroMCP } from '../api/mcpClient'
 import AtividadeModal from './casos/AtividadeModal'
-import { useNomePessoa, useRascunhos } from '../api/consultas'
+import { useCasos, useNomePessoa, useRascunhos } from '../api/consultas'
 import { formatarDataSimples } from '../utils/formatadores'
 import {
   COLUNAS, TIPOS, chaveItem, colunaAtividade, diaLocal, noPeriodo, ordenarItens,
@@ -56,6 +56,7 @@ function PainelHome({ abas }: { abas: ReactNode }) {
   const nomePessoa = useNomePessoa()
   const { irPara } = useNavegacao()
   const rascunhos = useRascunhos().data ?? []
+  const casos = useCasos()
   const verFinanceiro = usePerfil().abaPermitida('financeiro')
   const { avisar } = useAvisos()
   const [executor, setExecutor] = useState('')
@@ -315,6 +316,16 @@ function PainelHome({ abas }: { abas: ReactNode }) {
             onPublicacoes={() => irPara('publicacoes-oab', { status: 'nao_tratada' })}
             onFinanceiro={() => irPara('financeiro', { aba: 'inadimplencia' })}
           />
+
+          {casos.isSuccess && casos.data.length === 0 && (
+            <Callout.Root color="blue" mb="3">
+              <Callout.Icon><Rocket size={16} aria-hidden="true" /></Callout.Icon>
+              <Callout.Text>
+                Seu escritório ainda não tem processos. Informe sua OAB e o AstraJus monta a carteira com as suas publicações do DJEN.{' '}
+                <Button size="1" variant="soft" onClick={() => irPara('escritorio-pronto')}>Montar pela OAB</Button>
+              </Callout.Text>
+            </Callout.Root>
+          )}
 
           {/* Métricas */}
           <div className="home-resumo">

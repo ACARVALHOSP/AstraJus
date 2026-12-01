@@ -5,7 +5,7 @@ import {
   Scale, Users, CalendarCheck, CalendarDays, Search, Gavel, Briefcase,
   Newspaper, History, FileSearch, Receipt, KeyRound,
   Settings, Wallet, CreditCard, ShieldCheck, Menu, X,
-  ChevronDown, ChevronRight, House, ListChecks, Clock, Puzzle, FileText,
+  ChevronDown, ChevronRight, House, ListChecks, Clock, Puzzle, FileText, Rocket,
 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ClienteProvider, useCliente } from './api/ClienteContext'
@@ -44,6 +44,7 @@ const Casos = lazy(() => import('./routes/Casos'))
 const RegrasPrazo = lazy(() => import('./routes/RegrasPrazo'))
 const HorasPagina = lazy(() => import('./routes/Horas'))
 const Documentos = lazy(() => import('./routes/Documentos'))
+const EscritorioPronto = lazy(() => import('./routes/EscritorioPronto'))
 import './app-radix.css'
 
 const CHAVE_ACCENT = 'astrajus-accent'
@@ -86,6 +87,7 @@ const GRUPOS_BASE = [
       { id: 'modelos-prazo', label: 'Regras de prazos', icone: ListChecks },
       { id: 'administracao', label: 'Administração', icone: ShieldCheck },
       { id: 'modulos', label: 'Módulos', icone: Puzzle },
+      { id: 'escritorio-pronto', label: 'Montar pela OAB', icone: Rocket },
     ],
   },
 ]
@@ -176,6 +178,7 @@ function ConteudoAba({ abaAtiva }: { abaAtiva: string }) {
     case 'modelos-prazo': return <RegrasPrazo />
     case 'horas': return <HorasPagina />
     case 'documentos': return <Documentos />
+    case 'escritorio-pronto': return <EscritorioPronto />
     case 'acesso': return <Acesso />
     case 'processo': return <Processo />
     case 'publicacoes': return <Publicacoes />

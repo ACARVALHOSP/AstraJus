@@ -789,7 +789,7 @@ export default function PainelPublicacoes({ Captura, abas }: { Captura: Componen
 
 const CLIENTE_PENDENTE = 'Pendente'
 
-function CriarProcessosLote({ publicacoes, onClose, onConcluido }: { publicacoes: PublicacaoOab[]; onClose: () => void; onConcluido: (msg: string) => void }) {
+export function CriarProcessosLote({ publicacoes, onClose, onConcluido }: { publicacoes: PublicacaoOab[]; onClose: () => void; onConcluido: (msg: string) => void }) {
   const { cliente } = useCliente()
   const nomePessoa = useNomePessoa()
   const { data: responsaveis = SEM_RESPONSAVEIS, error: erroResponsaveis } = useResponsaveis()
