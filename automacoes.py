@@ -10,6 +10,7 @@ As rotinas novas (a partir da Onda 1) moram aqui também, para não crescer o `s
 import json
 import logging
 import sqlite3
+import unicodedata
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 
@@ -259,11 +260,23 @@ class Repositorio:
 _BRASILIA = timezone(timedelta(hours=-3))
 
 
+def _normalizar_texto(valor: str | None) -> str:
+    sem_acento = unicodedata.normalize("NFD", str(valor or ""))
+    return "".join(c for c in sem_acento if unicodedata.category(c) != "Mn").strip().lower()
+
+
 def _encerrado_no_tribunal(capa: dict | None) -> bool:
-    """Processo baixado ou arquivado, pelo que a capa diz (fase ou situação)."""
+    """Processo baixado ou arquivado definitivamente, pelo que a capa diz (status ou fase)."""
     if not capa:
         return False
-    texto = f"{capa.get('fase') or ''} {capa.get('status_processo') or ''}".lower()
+    status = _normalizar_texto(capa.get("status_processo"))
+    if status in ("ativo", "suspenso", "arquivado provisoriamente"):
+        return False
+    if status in ("arquivado definitivamente", "baixado"):
+        return True
+    texto = f"{_normalizar_texto(capa.get('fase'))} {status}"
+    if "provisori" in texto or "desarquiv" in texto:
+        return False
     return "arquiv" in texto or "baix" in texto
 
 

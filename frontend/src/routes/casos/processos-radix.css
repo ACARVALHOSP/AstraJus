@@ -29,22 +29,33 @@
 /* Capa do processo */
 .capa-processo { min-width: 0; }
 .capa-processo .casos-titulo-linha h2 { margin: 0; }
-.capa-numero { font-family: var(--code-font-family); font-size: var(--font-size-4); font-weight: 600; font-variant-numeric: tabular-nums; margin-block: 1.25rem; overflow-wrap: anywhere; color: var(--gray-12); }
 .capa-parte { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 0.5rem; margin-inline-end: 1.25rem; margin-bottom: 0.25rem; }
 .capa-mais { margin-block: 1.25rem; }
-.capa-acoes { display: flex; align-items: center; flex-wrap: wrap; gap: 0.75rem; margin-block: 1rem; }
+.capa-lista { margin: 0; padding-left: 1.1rem; display: grid; gap: 0.25rem; }
 
 .capa-secao + .capa-secao { margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid var(--gray-a4); }
 .capa-secao-titulo { font-size: 12px; font-weight: 700; color: var(--accent-11); margin: 0 0 0.9rem; }
 .capa-grade { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.25rem 1.5rem; }
 .capa-grade--2 { grid-template-columns: repeat(2, 1fr); }
-.capa-grade--alinhada { align-items: end; }
-.capa-campo dt { font-size: 12px; font-weight: 600; color: var(--gray-11); margin: 0; }
+.capa-campo dt { font-size: 12px; font-weight: 600; color: var(--gray-11); margin: 0; display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
 .capa-campo dd { font-size: 14px; margin: 0.3rem 0 0; color: var(--gray-12); line-height: 1.45; overflow-wrap: anywhere; }
 .capa-campo dd.capa-vazio { color: var(--gray-11); font-style: italic; }
 .capa-campo--span2 { grid-column: span 2; }
 .capa-campo--span3 { grid-column: 1 / -1; }
-.capa-movimentacoes-acao { text-align: end; }
+
+fieldset.capa-escritorio {
+  border: 1px solid var(--gray-a4);
+  border-radius: var(--radius-3);
+  padding: 1rem;
+  margin: 0;
+  min-width: 0;
+}
+fieldset.capa-escritorio legend {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent-11);
+  padding-inline: 0.35rem;
+}
 
 @media (max-width: 860px) {
   .capa-grade, .capa-grade--2 { grid-template-columns: repeat(2, 1fr); }
@@ -52,7 +63,6 @@
 @media (max-width: 600px) {
   .capa-grade, .capa-grade--2 { grid-template-columns: 1fr; }
   .capa-campo--span2, .capa-campo--span3 { grid-column: 1; }
-  .capa-movimentacoes-acao { text-align: start; }
 }
 
 /* Vínculos */
@@ -64,7 +74,8 @@
 @media (max-width: 672px) {
   .casos-titulo-linha { align-items: flex-start; }
   .capa-processo .casos-titulo-linha { align-items: stretch; }
-  .capa-processo .casos-titulo-linha button { width: 100%; }
+  .capa-cabecalho-acoes { width: 100%; flex-direction: column; align-items: stretch; }
+  .capa-cabecalho-acoes button { width: 100%; }
   .casos-acoes-cadastro { align-items: stretch; }
   .casos-formulario-grade { grid-template-columns: 1fr; }
 }
