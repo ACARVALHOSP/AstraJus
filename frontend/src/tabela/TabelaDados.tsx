@@ -1,4 +1,4 @@
-import { Fragment, useEffect, type ReactNode } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
   columnVisibilityFeature,
   createSortedRowModel,
@@ -238,9 +238,12 @@ export function TabelaDados<T extends RowData>({
             meta.monetaria ? 'td-col-numero td-col-valor' : meta.numerica ? 'td-col-numero' : '',
           ].filter(Boolean).join(' ') || undefined
 
+          const limitar = !meta.controle && !meta.acoes && !meta.numerica && !meta.monetaria
+          const conteudo = flexRender(cell.column.columnDef.cell, cell.getContext())
+
           return (
             <td key={cell.id} className={tdClass} data-sem-clique-linha={meta.controle || meta.acoes ? '1' : undefined}>
-              {flexRender(cell.column.columnDef.cell, cell.getContext())}
+              {limitar ? <CelulaLimitada>{conteudo}</CelulaLimitada> : conteudo}
             </td>
           )
         })}
@@ -354,6 +357,22 @@ export function TabelaDados<T extends RowData>({
 }
 
 export type ColunaOpcionalDef = { id: string; rotulo: string }
+
+/** Limita o conteúdo da célula a 3 linhas; o texto completo fica no title quando há corte. */
+function CelulaLimitada({ children }: { children: ReactNode }) {
+  const alvo = useRef<HTMLDivElement>(null)
+  const [completo, setCompleto] = useState<string>()
+  useLayoutEffect(() => {
+    const el = alvo.current
+    if (!el) return
+    const medir = () => setCompleto(el.scrollHeight > el.clientHeight + 1 ? el.innerText.trim() : undefined)
+    medir()
+    const observador = new ResizeObserver(medir)
+    observador.observe(el)
+    return () => observador.disconnect()
+  }, [children])
+  return <div ref={alvo} className="td-celula-limitada" title={completo}>{children}</div>
+}
 
 /** Popover Radix para alternar visibilidade de colunas do TanStack Table. */
 export function SeletorColunasTabela({

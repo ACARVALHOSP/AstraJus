@@ -154,12 +154,21 @@
   tbody td {
     padding: 10px 12px;
     border-bottom: 1px solid var(--gray-a4);
-    vertical-align: middle;
+    vertical-align: top;
   }
 
   tbody tr:last-child td {
     border-bottom: none;
   }
+}
+
+.td-celula-limitada {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 .td-th-ordenar {
