@@ -3350,6 +3350,17 @@ class CacheDataJud:
             return None  # expirado; não remove aqui para evitar write sob lock de leitura
         return json.loads(resultado_json)
 
+    def obter_expirado(self, chave: str) -> tuple[dict, float] | None:
+        """Retorna (resultado, criado_em) mesmo quando o TTL expirou, para fallback stale-on-error."""
+        with self._trava, _abrir(self.caminho) as conexao:
+            linha = conexao.execute(
+                "SELECT resultado, criado_em FROM cache_datajud WHERE chave = ?", (chave,)
+            ).fetchone()
+        if linha is None:
+            return None
+        resultado_json, criado_em = linha
+        return json.loads(resultado_json), float(criado_em)
+
     def gravar(self, chave: str, resultado: dict) -> None:
         import time as _time
         with self._trava, _abrir(self.caminho) as conexao, conexao:

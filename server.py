@@ -1108,6 +1108,7 @@ async def buscar_processos_datajud(
             "processos": processos,
             "proximo_cursor": cursor,
             "tem_mais": cursor is not None,
+            **_metadados_parcial_datajud(dados),
         }
     except Exception as exc:
         log.exception("Falha inesperada em buscar_processos_datajud")
@@ -1190,21 +1191,33 @@ async def consultar_movimentos_datajud(tribunal: str, numero_processo: str, desd
             })
         if not instancias:
             return {"encontrado": False, "mensagem": f"Processo {numero} não encontrado no tribunal '{sigla}'."}
-        return {"encontrado": True, "instancias": instancias, "total_novos": sum(i["novos"] for i in instancias)}
+        return {
+            "encontrado": True,
+            "instancias": instancias,
+            "total_novos": sum(i["novos"] for i in instancias),
+            **_metadados_parcial_datajud(dados),
+        }
     except Exception as exc:
         log.exception("Falha inesperada em consultar_movimentos_datajud")
         return _erro(f"Erro inesperado ao consultar movimentos no DataJud: {exc}")
 
 
-async def _datajud_tem_movimento_novo(tribunal: str, numero: str, movimentos_conhecidos: list[dict]) -> bool | None:
-    """Verificação barata antes de refazer a capa inteira (DataJud + DJEN): True se há movimento
-    posterior ao mais recente já guardado ou se a quantidade mudou (movimento retroativo); False se
-    nada mudou; None se não deu para saber (erro ou processo sem retorno): nesse caso o job faz a
-    atualização completa, como antes."""
+async def _datajud_tem_movimento_novo(tribunal: str, numero: str, movimentos_conhecidos: list[dict]) -> bool | str | None:
+    """Verificação barata antes de refazer a capa inteira (DataJud + DJEN):
+    - True se há movimento posterior ao mais recente já guardado ou se a quantidade mudou (retroativo);
+    - False se nada mudou;
+    - "temporario" se houve falha transitória do DataJud (timeout/504/429/circuito aberto) ou resposta
+      parcial sem movimentos novos: o job deve remarcar para a próxima rodada sem disparar nova consulta
+      completa na mesma rodada;
+    - None se houve erro permanente ou processo não encontrado (mantém o fluxo de fallback completo)."""
     datas = [d for d in (_datahora(m.get("dataHora")) for m in movimentos_conhecidos or []) if d]
     resposta = await consultar_movimentos_datajud(tribunal, numero, desde=max(datas).isoformat() if datas else None)
-    if resposta.get("erro") or not resposta.get("encontrado"):
+    if resposta.get("erro"):
+        return "temporario" if resposta.get("temporario") else None
+    if not resposta.get("encontrado"):
         return None
+    if resposta.get("parcial"):
+        return True if resposta["total_novos"] > 0 else "temporario"
     # `movimentos_conhecidos` junta todos os graus; compara com a soma dos graus devolvidos.
     total_remoto = sum(i["total_movimentos"] for i in resposta["instancias"])
     return resposta["total_novos"] > 0 or total_remoto != len(movimentos_conhecidos or [])
@@ -1533,16 +1546,19 @@ async def consultar_processo_unificado(tribunal: str, numero_processo: str) -> d
             consultar_processo_datajud(tribunal=tribunal, numero_processo=numero_processo),
             consultar_publicacoes_djen(numero_processo=numero_processo),
         )
-        if resultado_datajud.get("erro"):
-            return resultado_datajud
         if resultado_djen.get("erro"):
-            return resultado_djen
+            return resultado_datajud if resultado_datajud.get("erro") else resultado_djen
+
+        itens_djen = resultado_djen.get("itens") or []
+        datajud_falhou = bool(resultado_datajud.get("erro"))
+        if datajud_falhou and not itens_djen:
+            return resultado_datajud
 
         partes: dict[str, dict] = {}
         advogados: dict[str, dict] = {}
         orgao_julgador_djen = None
         data_mais_recente = None
-        for item in resultado_djen.get("itens") or []:
+        for item in itens_djen:
             for parte in item.get("destinatarios") or []:
                 chave = (parte.get("nome") or "").strip().upper()
                 if chave:
@@ -1558,7 +1574,7 @@ async def consultar_processo_unificado(tribunal: str, numero_processo: str) -> d
 
         # Cada campo usa a publicação mais recente que efetivamente o informa.
         capa_djen = {}
-        for item in sorted(resultado_djen.get("itens") or [],
+        for item in sorted(itens_djen,
                            key=lambda i: i.get("data_disponibilizacao") or "", reverse=True):
             for destino, origem in (("tribunal", "siglaTribunal"), ("orgao_julgador", "nomeOrgao"),
                                     ("classe", "nomeClasse")):
@@ -1576,14 +1592,32 @@ async def consultar_processo_unificado(tribunal: str, numero_processo: str) -> d
             if magistrado and "magistrado" not in capa_djen:
                 capa_djen["magistrado"] = magistrado
 
+        extras: dict[str, Any] = {}
+        if datajud_falhou:
+            extras["datajud_indisponivel"] = True
+            extras["datajud_erro"] = resultado_datajud.get("mensagem")
+            if resultado_datajud.get("temporario"):
+                extras["datajud_temporario"] = True
+            extras["aviso"] = (
+                "DataJud indisponível no momento; exibindo apenas os dados encontrados no DJEN."
+            )
+        else:
+            if resultado_datajud.get("cache_expirado"):
+                extras["cache_expirado"] = True
+            if resultado_datajud.get("parcial"):
+                extras["parcial"] = True
+            if resultado_datajud.get("aviso"):
+                extras["aviso"] = resultado_datajud["aviso"]
+
         return {
             "capa_djen": capa_djen,
             "numero_processo": _so_digitos(numero_processo),
-            "encontrado_datajud": bool(resultado_datajud.get("encontrado")),
-            "instancias": resultado_datajud.get("processos") or [],
+            "encontrado_datajud": False if datajud_falhou else bool(resultado_datajud.get("encontrado")),
+            "instancias": [] if datajud_falhou else (resultado_datajud.get("processos") or []),
             "partes": list(partes.values()),
             "advogados": list(advogados.values()),
             "orgao_julgador_djen": orgao_julgador_djen,
+            **extras,
         }
     except Exception as exc:
         log.exception("Falha inesperada em consultar_processo_unificado")
@@ -4038,7 +4072,9 @@ def _completar_capa_com_datajud(capa: dict) -> dict:
     return {**capa, **preenchidos, "origens": origens}
 
 
-async def _montar_capa_via_tribunal(numero: str, tribunal: str) -> tuple[dict | None, dict | None]:
+async def _montar_capa_via_tribunal(
+    numero: str, tribunal: str, *, aviso_out: list[str] | None = None,
+) -> tuple[dict | None, dict | None]:
     """Consulta consultar_processo_unificado (DataJud + DJEN) e monta os campos de capa
     correspondentes. Usado tanto pelo botão "Atualizar capa" (acao=atualizar) quanto pelo job
     periódico de movimentos (Fase 1 do roadmap de buscas). Devolve (campos, None) ou
@@ -4046,6 +4082,19 @@ async def _montar_capa_via_tribunal(numero: str, tribunal: str) -> tuple[dict | 
     resultado = await consultar_processo_unificado(tribunal=tribunal, numero_processo=numero)
     if resultado.get("erro"):
         return None, resultado
+    if _DATAJUD_CONTEXTO_FUNDO.get() and resultado.get("datajud_indisponivel") and resultado.get("datajud_temporario"):
+        return None, {
+            **_erro(resultado.get("datajud_erro") or "DataJud temporariamente indisponível."),
+            "temporario": True,
+        }
+    if aviso_out is not None:
+        if resultado.get("datajud_indisponivel"):
+            aviso_out.append(
+                "Capa atualizada com os dados disponíveis no DJEN. "
+                "O DataJud está indisponível no momento; os dados anteriores foram preservados."
+            )
+        elif (resultado.get("cache_expirado") or resultado.get("parcial")) and resultado.get("aviso"):
+            aviso_out.append(resultado["aviso"])
     instancias = resultado.get("instancias") or []
     capa_djen = resultado.get("capa_djen") or {}
     if not instancias and not (capa_djen or resultado.get("partes") or resultado.get("advogados")):
@@ -4349,22 +4398,35 @@ async def _atualizar_movimentos_processos(gestao: "RegistroClientesCasos", agora
         """Erro estruturado que veio de instabilidade do DataJud (não de dado inválido)."""
         return isinstance(resultado, dict) and bool(resultado.get("erro")) and bool(resultado.get("temporario"))
 
-    async def _processar_datajud(itens: list[tuple[str, str | None]]) -> list[tuple[str, str | None]]:
-        """Primeiro laço: preenche os snapshots. Devolve só os itens que falharam por instabilidade."""
+    async def _processar_datajud(itens: list[tuple[str, str | None]]) -> tuple[list[tuple[str, str | None]], bool]:
+        """Primeiro laço: preenche os snapshots. Devolve (pendentes, circuito_aberto)."""
         pendentes: list[tuple[str, str | None]] = []
         nonlocal falhou
-        for numero, tribunal in itens:
+        for indice, (numero, tribunal) in enumerate(itens):
+            if not _CIRCUIT_DATAJUD.pode_tentar():
+                log.warning("DataJud: circuito aberto — interrompendo atualização de snapshots (%d pendente(s))",
+                            len(itens) - indice)
+                pendentes.extend(itens[indice:])
+                return pendentes, True
             try:
                 tribunal = tribunal or _tribunal_do_numero(numero)
                 if not tribunal:
                     continue
                 resultado = await consultar_processo_datajud(tribunal.lower(), numero)
                 if resultado.get("encontrado"):
-                    gestao.salvar_datajud(numero, tribunal, [p["datajud"] for p in resultado["processos"]])
+                    if resultado.get("parcial"):
+                        pendentes.append((numero, tribunal))
+                        log.warning("DataJud: resposta parcial para %s (%s); mantendo na fila para resposta completa",
+                                    numero, tribunal)
+                    else:
+                        gestao.salvar_datajud(numero, tribunal, [p["datajud"] for p in resultado["processos"]])
                 elif _temporario(resultado):
                     pendentes.append((numero, tribunal))
                     log.warning("DataJud: processo %s (%s) pendente para a próxima rodada: %s",
                                 numero, tribunal, resultado.get("mensagem"))
+                    if resultado.get("circuito_aberto"):
+                        pendentes.extend(itens[indice + 1:])
+                        return pendentes, True
                 elif resultado.get("erro"):
                     falhou = True
                     log.warning("DataJud: falha ao preencher processo %s (%s): %s",
@@ -4375,22 +4437,33 @@ async def _atualizar_movimentos_processos(gestao: "RegistroClientesCasos", agora
             except Exception:
                 falhou = True
                 log.exception("DataJud: falha ao preencher processo %s", numero)
-        return pendentes
+        return pendentes, False
 
-    async def _processar_capas(vinculos: list[dict]) -> list[dict]:
-        """Segundo laço: atualiza as capas vinculadas. Devolve só os itens com falha transitória."""
+    async def _processar_capas(vinculos: list[dict]) -> tuple[list[dict], bool]:
+        """Segundo laço: atualiza as capas vinculadas. Devolve (pendentes, circuito_aberto)."""
         pendentes: list[dict] = []
         nonlocal falhou
-        for vinculo in vinculos:
+        for indice, vinculo in enumerate(vinculos):
+            if not _CIRCUIT_DATAJUD.pode_tentar():
+                log.warning("Atualização de movimentos: circuito DataJud aberto — encerrando rodada (%d pendente(s))",
+                            len(vinculos) - indice)
+                pendentes.extend(vinculos[indice:])
+                return pendentes, True
             caso_id, numero, tribunal = vinculo["caso_id"], vinculo["numero_processo"], vinculo["tribunal"]
             try:
                 capa_atual = gestao.obter_capa_processo(caso_id, numero) or {}
                 if capa_atual.get("movimentos"):
                     # Já há histórico: pergunta só pelos movimentos mais novos que o último guardado e
-                    # pula a atualização completa (DataJud + DJEN) quando nada mudou. None = não deu
-                    # para saber (falha ou processo sem retorno): segue para a atualização completa,
-                    # como antes; se ela também falhar por instabilidade, o item volta para a fila.
-                    if await _datajud_tem_movimento_novo(tribunal.lower(), numero, capa_atual["movimentos"]) is False:
+                    # pula a atualização completa (DataJud + DJEN) quando nada mudou. Em falha temporária
+                    # do DataJud ("temporario"), não chama _montar_capa_via_tribunal na mesma rodada
+                    # (evita dobrar o número de chamadas contra o cluster saturado).
+                    status_mov = await _datajud_tem_movimento_novo(tribunal.lower(), numero, capa_atual["movimentos"])
+                    if status_mov is False:
+                        continue
+                    if status_mov == "temporario":
+                        pendentes.append(vinculo)
+                        log.warning("Atualização de movimentos: verificação de %s (%s) falhou temporariamente; nova rodada",
+                                    numero, tribunal)
                         continue
                 campos, erro = await _montar_capa_via_tribunal(numero, tribunal.lower())
                 if erro:
@@ -4398,6 +4471,9 @@ async def _atualizar_movimentos_processos(gestao: "RegistroClientesCasos", agora
                         pendentes.append(vinculo)
                         log.warning("Atualização de movimentos: processo %s (%s) pendente para a próxima rodada: %s",
                                     numero, tribunal, erro.get("mensagem"))
+                        if erro.get("circuito_aberto"):
+                            pendentes.extend(vinculos[indice + 1:])
+                            return pendentes, True
                     else:
                         falhou = True
                         log.warning("Atualização de movimentos: processo %s (%s): %s",
@@ -4424,22 +4500,41 @@ async def _atualizar_movimentos_processos(gestao: "RegistroClientesCasos", agora
             except Exception:
                 falhou = True
                 log.exception("Atualização de movimentos: falha ao processar processo %s", numero)
-        return pendentes
+        return pendentes, False
 
     # Inclui cadastros antigos sem capa e processos apenas monitorados.
     pendentes_datajud = list(gestao.processos_datajud_pendentes())
     pendentes_capas = list(gestao.capas_vinculadas())
     rodada = 0
-    while pendentes_datajud or pendentes_capas:
-        rodada += 1
-        if rodada > 1:
-            log.info("Atualização de movimentos: %d pendente(s); nova rodada em %.0fs",
-                     len(pendentes_datajud) + len(pendentes_capas), DATAJUD_RODADA_INTERVALO_S)
-            await asyncio.sleep(DATAJUD_RODADA_INTERVALO_S)
-        pendentes_datajud = await _processar_datajud(pendentes_datajud)
-        pendentes_capas = await _processar_capas(pendentes_capas)
-        if DATAJUD_RODADAS_MAX > 0 and rodada >= DATAJUD_RODADAS_MAX:
-            break
+    token_fundo = _DATAJUD_CONTEXTO_FUNDO.set(True)
+    try:
+        while pendentes_datajud or pendentes_capas:
+            if not _CIRCUIT_DATAJUD.pode_tentar():
+                log.warning("Atualização de movimentos: circuito DataJud aberto (cooldown %.0fs) — abortando rodadas",
+                            _CIRCUIT_DATAJUD.cooldown_restante())
+                break
+            rodada += 1
+            if rodada > 1:
+                espera_rodada = min(
+                    DATAJUD_RODADA_BACKOFF_MAX_S,
+                    DATAJUD_RODADA_INTERVALO_S * (2 ** (rodada - 2)),
+                )
+                log.info("Atualização de movimentos: %d pendente(s); rodada %d em %.0fs",
+                         len(pendentes_datajud) + len(pendentes_capas), rodada, espera_rodada)
+                await asyncio.sleep(espera_rodada)
+                if not _CIRCUIT_DATAJUD.pode_tentar():
+                    log.warning("Atualização de movimentos: circuito DataJud abriu durante a espera — encerrando")
+                    break
+            pendentes_datajud, abriu_dj = await _processar_datajud(pendentes_datajud)
+            if abriu_dj:
+                break
+            pendentes_capas, abriu_cp = await _processar_capas(pendentes_capas)
+            if abriu_cp:
+                break
+            if DATAJUD_RODADAS_MAX > 0 and rodada >= DATAJUD_RODADAS_MAX:
+                break
+    finally:
+        _DATAJUD_CONTEXTO_FUNDO.reset(token_fundo)
     if pendentes_datajud or pendentes_capas:
         falhou = True
         log.warning("Atualização de movimentos: %d processo(s) seguem pendentes após %d rodada(s)",
@@ -7355,7 +7450,8 @@ class _AutenticacaoBearer:
             if not tribunal:
                 await _json(send, 400, _erro("Informe o tribunal."))
                 return
-            campos, erro = await _montar_capa_via_tribunal(numero, tribunal)
+            avisos: list[str] = []
+            campos, erro = await _montar_capa_via_tribunal(numero, tribunal, aviso_out=avisos)
             if erro:
                 await _json(send, 502, erro)
                 return
@@ -7381,10 +7477,18 @@ class _AutenticacaoBearer:
                     }
                     atualizaveis.update(novos)
                     self.gestao.atualizar_caso(caso_id, **atualizaveis)
+            aviso = (
+                avisos[0]
+                if avisos
+                else (
+                    "Capa atualizada com os dados disponíveis no DJEN. Processo não encontrado no DataJud; os dados anteriores foram preservados."
+                    if "datajud" not in campos
+                    else None
+                )
+            )
             await _json(send, 200, {
                 **capa,
-                **({"aviso": "Capa atualizada com os dados disponíveis no DJEN. Processo não encontrado no DataJud; os dados anteriores foram preservados."}
-                   if "datajud" not in campos else {}),
+                **({"aviso": aviso} if aviso else {}),
                 "monitorando": self._processo_monitorando(scope, numero),
             })
             return

@@ -41,6 +41,7 @@ class _Simulado:
             mock.patch.object(server, "DATAJUD_BACKOFF_JITTER", 0.0),
             mock.patch.object(server, "DATAJUD_INTERVALO_S", 0.0),
             mock.patch.object(server, "DJEN_BACKOFF_S", 0),
+            mock.patch.object(server, "_CIRCUIT_DATAJUD", server.CircuitBreaker("DataJud")),
         ]
         for p in self._patches:
             p.start()
