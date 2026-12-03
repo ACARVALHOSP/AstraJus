@@ -15,6 +15,7 @@ O AstraJus reúne num só lugar o que o advogado costuma espalhar entre planilha
   - [Processos](#processos)
   - [Atividades, prazos e agenda](#atividades-prazos-e-agenda)
   - [Contatos e clientes](#contatos-e-clientes)
+  - [Documentos e assinatura](#documentos-e-assinatura)
   - [Financeiro e pagamentos](#financeiro-e-pagamentos)
   - [Pesquisa](#pesquisa)
   - [Notificações e busca](#notificações-e-busca)
@@ -42,7 +43,12 @@ O AstraJus reúne num só lugar o que o advogado costuma espalhar entre planilha
 - **Cobranças por boleto e Pix** via Asaas.
 - **Permissões por área** para cada pessoa da equipe.
 - **Sem duplicação:** a mesma publicação ou movimentação não aparece duas vezes, mesmo com captura manual.
-- **Servidor MCP** com 13 ferramentas de consulta judicial para assistentes de IA.
+- **Prazo Blindado:** cada prazo calculado é conferido por uma segunda implementação independente e pode gerar um dossiê com impressão digital SHA-256.
+- **Minuta de 1 clique:** gera a peça (DOCX) a partir de uma publicação, com os dados do processo, das partes e do prazo.
+- **Documentos e assinatura:** modelos DOCX preenchidos com os dados do cadastro, PDF e envio para assinatura pela ZapSign.
+- **Montar o escritório pela OAB:** assistente que monta a carteira de processos a partir das publicações do DJEN.
+- **Módulos opcionais** ligados pela administração: jurimetria, jurisprudência do TJSP, caçador de alvarás, triagem e dossiê antiabusivo.
+- **Servidor MCP** com 20 ferramentas de consulta judicial para assistentes de IA.
 
 ## Funcionalidades
 
@@ -50,7 +56,8 @@ O AstraJus reúne num só lugar o que o advogado costuma espalhar entre planilha
 
 Duas visões:
 
-- **Meu dia:** quadro de atividades da pessoa (a fazer, em andamento, aguardando, concluídas), com filtros e arrastar entre colunas.
+- **Meu dia:** quadro de atividades da pessoa (a fazer, em andamento, aguardando, concluídas), com filtros, arrastar entre colunas (o cartão muda na hora, sem esperar o servidor) e a coluna Concluídas que pode ser ocultada.
+- **Anotar rápido:** campo no topo (tecla `/`) que cria uma atividade a partir de texto livre.
 - **Escritório:** resumo do escritório inteiro: prazos da semana, atividades atrasadas, publicações por revisar (com quantas são de clientes) e valores vencidos a receber; lista dos prazos e audiências dos próximos 7 dias e dos maiores valores vencidos. Os blocos financeiros só aparecem para quem tem acesso ao Financeiro.
 
 ### Publicações recebidas
@@ -64,6 +71,8 @@ Duas visões:
 - **Sem duplicadas:** além do identificador do DJEN, cada publicação tem uma identidade pelo conteúdo (processo, data, tribunal, tipo e texto); a mesma intimação que chega de novo com outro identificador não é gravada outra vez.
 - **Caçador de alvarás (módulo, ligado por padrão):** varre as publicações recebidas atrás de alvarás e levantamentos de valores e classifica a situação (expedido, determinado, aguarda dados da parte, indeferido, apenas citado), com valor e trecho do texto. Usa o Jev pelo OpenRouter quando há integração ativa (texto sem nomes, CPF/CNPJ, contatos e números de processo) e, sem ela ou se o Jev falhar, cai para regex. Só sugestões: nada é criado ou alterado. Modelo opcional em `CNJ_ALVARAS_MODELO`.
 - **Triagem opcional (experimental, desligada por padrão):** sugere tipo, "abre prazo", prazo provável e urgência (1 a 10), com selos de confiança e ordenação por urgência. O texto vai ao classificador **sem nomes**, CPF/CNPJ, e-mails, telefones, OAB e números de processo. Modos: `desligado`, `simulado` (demonstração) e `jev` (API da TypeSafe AI, ainda não exercitada com chave real). Veja [docs/integracoes.md](docs/integracoes.md).
+- **Minuta de 1 clique:** em *Gerar minuta*, escolha um modelo do tipo peça (há 5 de exemplo; o modelo sugerido segue o prazo escolhido) e o sistema gera o DOCX com variáveis da publicação, do processo e do prazo (`{{publicacao_*}}`, `{{processo_*}}`, `{{prazo_final}}`, `{{enderecamento}}`). A peça guarda a publicação de origem.
+- **Capa em segundo plano:** ao vincular a publicação a um processo, a capa do DataJud é preenchida depois, sem prender o diálogo.
 - **Monitoramentos** como segunda aba: acompanhamento de processo ou OAB no DJEN com aviso por e-mail.
 
 ### Processos
@@ -88,13 +97,15 @@ Duas visões:
   - feriados nacionais e estaduais, e municipais do TJSP;
   - **catálogo ampliado:** além dos 15 mais usados, mais de 300 prazos fixados em dias nas tabelas do CPC, da CLT e do CPP, agrupados por fase, com a contagem de cada ramo (CPC e CLT em dias úteis; processo penal em dias corridos, prorrogados para o dia útil);
   - **intimação pelo portal e leitura tácita** (Lei 11.419/2006, art. 5º): informe o envio e, se houver, a data da consulta; sem consulta, a intimação vale no 10º dia corrido e o prazo começa no dia útil seguinte (CPC, art. 231, V);
-  - demonstrativo dia a dia com impressão/PDF e **revisão obrigatória** antes de confirmar a data.
+  - demonstrativo dia a dia com impressão/PDF e **revisão obrigatória** antes de confirmar a data;
+  - **Prazo Blindado:** a *contraprova* recalcula o prazo por uma segunda implementação, deliberadamente independente da tela, e emite um selo de conferência; o *dossiê do prazo* (DOCX) registra a diligência com impressão digital SHA-256 e a data do servidor;
+  - **regras de sugestão** por assunto, classe, tipo da publicação ou palavras-chave (Configurações › Regras de prazo).
 - **Alertas de vencimento:** prazos e audiências a 5, 2 e 1 dia, no dia e, para prazos, até 3 dias depois de vencer, no sino e por e-mail (com SMTP configurado). Cada aviso sai uma vez por pessoa e some quando a atividade é concluída.
 - **Horas por processo:** em Trabalho › Horas, lançamento manual ("1:30", "1h30", "45min", "1,5") ou cronômetro individual que só conta enquanto está ligado, com filtros por período, pessoa, processo e situação, totais (tempo total, faturável, a faturar, faturado) e exportação em CSV. O valor por hora é definido pelo administrador para cada pessoa e fica gravado em cada lançamento (mudar o valor depois não altera horas antigas); também pode ser informado à mão. Horas faturáveis, de um só processo, viram **um lançamento de honorário** no Financeiro com um clique; depois disso ficam travadas, e as horas são reservadas antes de criar o lançamento, então duas pessoas faturando ao mesmo tempo nunca cobram a mesma hora duas vezes. Excluir o lançamento no Financeiro libera as horas.
 - **Modelos de prazos por assunto ou classe:** em Configurações › Modelos de prazos, o escritório cadastra os prazos (em dias úteis ou corridos) e as tarefas padrão de cada assunto ou classe. Quando a ação, a classe ou um assunto do processo (capa do DataJud) contém o texto do modelo, o processo mostra uma faixa com "Revisar e aplicar": cada item vem com a data estimada (prazos contam a partir de amanhã, só com fins de semana e a suspensão de 20/12 a 20/01, **sem feriados locais**), editável e desmarcável. Nada é criado sem a revisão, e cada modelo é sugerido uma vez por processo.
 - **Confirmação de ciência e escalonamento (só prazos):** nas notificações de prazo há o botão "Confirmar ciência". Se, com 1 dia para vencer, no dia ou já vencido, ninguém confirmou até a execução seguinte ao primeiro aviso, os administradores que ainda não foram avisados recebem "Prazo sem confirmação de ciência" (sino e e-mail), uma vez por prazo. A confirmação vale para a data do prazo: se a data mudar, ela deixa de valer.
 - **Agenda** em visão de mês, semana e dia, com filtros por tipo e responsável, **arrastar para remarcar** (com desfazer), criação a partir do dia escolhido e **exportação .ics**.
-- **Google Agenda:** vínculo opcional de uma atividade com evento de dia inteiro, com reconciliação persistida e tratamento de conflitos.
+- **Google Agenda:** vínculo opcional de uma atividade com evento de dia inteiro, com reconciliação persistida e tratamento de conflitos, e criação de link do **Google Meet** na agenda de quem está logado.
 
 > As datas calculadas são **sugestões**. Feriados municipais fora do TJSP, portarias e suspensões específicas do tribunal precisam ser conferidos pelo advogado.
 
@@ -107,9 +118,17 @@ Duas visões:
 - Etiquetas, ações em massa com prévia e importação em lote.
 - Pasta do cliente no Drive.
 
+### Documentos e assinatura
+
+- **Modelos DOCX** com variáveis (`{{cliente_nome}}`, `{{poderes}}` e outras), preenchidas com os dados do contato ou do processo e editáveis antes de gerar, com **prévia ao vivo**.
+- Saída em **DOCX e PDF** (conversão por LibreOffice, presente na imagem Docker); os arquivos ficam no próprio banco.
+- **Envio para assinatura pela ZapSign**, em ambiente de sandbox ou produção, com retorno do documento assinado por webhook ou pelo botão de atualizar.
+- Documentos gerados podem ser excluídos.
+
 ### Financeiro e pagamentos
 
 - **Lançamentos** de receita e despesa com categorias: honorário contratual, honorário de êxito, custas e despesas do processo, repasse e outros.
+- **Contratos de honorários:** nascem como rascunho e, ao ativar, geram em uma única transação a entrada e as parcelas no Financeiro (com prévia das parcelas); também há lançamento sem processo.
 - **Parcelamento** feito de uma vez no servidor (centavos exatos, até 120 parcelas), repetição mensal, baixa com a data do pagamento e ações em lote.
 - **Custas reembolsáveis:** a custa adiantada pode gerar a cobrança de reembolso ao cliente, uma por custa.
 - **Repasses** ao cliente ou a terceiros, ligados ao valor recebido de origem.
@@ -123,6 +142,8 @@ Duas visões:
 - **Consultar processo:** DataJud (todos os tribunais) com junção do DJEN, por número CNJ.
 - **Buscar no DJEN:** campo único que aceita número de processo, nome ou OAB.
 - **Jurisprudência do TJSP** e **Jurimetria** (CJPG): perguntas guiadas, perfil decisório de magistrado e árvores de referência de varas, classes e assuntos.
+- **Busca no DataJud** por classe, órgão julgador e assunto, e **Tabelas Processuais Unificadas** (TPU) do CNJ consultadas offline, para achar o código de classes, assuntos e movimentos.
+- **Dossiê antiabusivo** (módulo): antes de distribuir ação de massa, reúne a prova de interesse de agir (checklist do Tema 1198 do STJ), gera o anexo da inicial e a notificação prévia ao réu, estima a faixa de dano moral pelas ementas do TJSP (uso interno) e confere citações com número CNJ no DataJud.
 - **Histórico e favoritos** de consultas, guardados no servidor e válidos em qualquer navegador.
 - **Certidão da publicação** em PDF por link assinado e com validade.
 
@@ -130,6 +151,7 @@ Duas visões:
 
 - **Central de notificações** (sino): atividade atribuída, publicação monitorada, novo andamento e prazo vencendo; filtro, "marcar todas como lidas" e abrir direto no destino. Retenção de 180 dias.
 - **Busca global** (Ctrl+K ou ⌘K): telas, clientes e processos.
+- **Tabelas** com ordenação, filtros e paginação guardados na URL e **visões salvas** por pessoa e tela.
 - **Avisos com desfazer**, alerta de **alterações não salvas** e tema claro/escuro com cor de destaque à escolha.
 - Interface responsiva, com tabelas que viram cartões no celular, e atenção à acessibilidade (rótulos, foco, leitores de tela).
 
@@ -138,6 +160,8 @@ Duas visões:
 - **Usuários** com nível de acesso (administrador, operador, consulta) e status (ativo, pendente, bloqueado, revogado), criados pelo administrador, por linha de comando ou por autocadastro com e-mail.
 - **Permissões por área** por pessoa: Processos, Atividades, Publicações recebidas, Contatos, Pesquisa, Lançamentos, Pagamentos e Integrações, cada uma como "ver e alterar", "somente ver" ou "sem acesso". O servidor recusa o acesso de verdade, e o menu esconde o que a pessoa não pode usar.
 - Histórico de alterações de usuários e registro de acessos (sem IP e sem conteúdo consultado).
+- **Montar pela OAB** (Configurações, ou o aviso no Início quando não há processos): ativa o monitoramento diário da OAB, captura o DJEN mês a mês (3, 6 ou 12 meses), separa os processos ainda não cadastrados e os cria em lote; o cliente vira a parte representada ou fica "Pendente".
+- **Módulos opcionais** que a administração liga e desliga: jurimetria, jurisprudência do TJSP, caçador de alvarás, triagem e dossiê antiabusivo.
 - **Banco de dados:** backup, verificação de integridade e limpeza de categorias técnicas pela administração.
 - **Integrações** configuráveis pelo painel, com credenciais cifradas (veja [Integrações](#integrações)).
 
@@ -164,9 +188,10 @@ Duas visões:
 | **BrasilAPI** | Dados cadastrais de CNPJ |
 | **ViaCEP** | Endereço pelo CEP |
 | **TJSP** | Feriados forenses por comarca, jurisprudência e CJPG |
-| **ZapSign** | Configuração, teste e ativação da API (o envio para assinatura ainda não faz parte do sistema) |
-| **OpenRouter** | Configuração, teste e ativação da chave de API (nenhum recurso chama modelos por ela ainda) |
+| **ZapSign** | Assinatura eletrônica dos documentos gerados, em sandbox e produção |
+| **OpenRouter** | Acesso ao Jev para a triagem e o caçador de alvarás, com teste e ativação da chave |
 | **TypeSafe AI (Jev)** | Triagem de publicações, opcional e experimental |
+| **Brevo** | E-mail pela API HTTPS (porta 443), com prioridade sobre o SMTP |
 | **SMTP** | E-mails de monitoramento e de alerta de prazo |
 
 As credenciais ficam **cifradas no banco** (Fernet), com cadastro, teste e ativação pelo painel, sem reiniciar o serviço. Veja [docs/integracoes.md](docs/integracoes.md).
@@ -193,8 +218,11 @@ O endpoint `/mcp` (Streamable HTTP) e o modo `stdio` expõem estas ferramentas a
 | `listar_monitoramentos` | Lista os monitoramentos do usuário |
 | `renovar_monitoramento` | Renova o prazo de um monitoramento |
 | `remover_monitoramento` | Remove um monitoramento |
+| `cacar_alvaras`, `listar_alvaras` | Caçador de alvarás: varre as publicações e lista os achados (módulo) |
+| `verificar_citacoes` | Confere citações com número CNJ no DataJud (módulo dossiê antiabusivo) |
+| `avaliar_dossie_antiabusivo` | Avalia o checklist de um dossiê antiabusivo (módulo) |
 
-Usuários com nível "consulta" só acessam as ferramentas de leitura. Há autenticação por token e também OAuth, para clientes que o exigem (como o Claude).
+As ferramentas de módulo só existem quando o módulo está ligado. Usuários com nível "consulta" só acessam as ferramentas de leitura. Há autenticação por token e também OAuth, para clientes que o exigem (como o Claude).
 
 ## Segurança e privacidade
 
@@ -213,7 +241,7 @@ Usuários com nível "consulta" só acessam as ferramentas de leitura. Há auten
 |---|---|
 | Backend | Python 3.12, asyncio, servidor ASGI próprio |
 | Protocolo para IA | MCP (Streamable HTTP e stdio) |
-| Painel web | React 19, TypeScript, Radix Themes, Vite (servido em `/radix/`) |
+| Painel web | React 19, TypeScript, Radix Themes, TanStack Query e Table, nuqs, Vite (servido em `/radix/`) |
 | Interface legada | HTML/JS e Carbon Design System (`/app`) |
 | Banco de dados | SQLite, com migrações automáticas |
 | Agendamento | APScheduler |
@@ -229,6 +257,9 @@ Navegador (painel React)         Assistente de IA (MCP)
         ├── polos.py ......... reconhecimento de clientes e posição no processo
         ├── financeiro_juridico.py  resumos por processo e inadimplência
         ├── triagem.py ....... triagem opcional de publicações
+        ├── documentos.py .... modelos DOCX, PDF e assinatura (ZapSign)
+        ├── regras_prazo.py, prazos_contraprova.py, dossie_prazo.py  prazos e Prazo Blindado
+        ├── modulos/ ......... módulos opcionais (jurimetria, alvarás, dossiê antiabusivo…)
         ├── notificacoes.py .. central de notificações
         ├── integracoes*.py .. cofre cifrado e administração das integrações
         └── APScheduler ...... monitoramentos, captura, andamentos, alertas de prazo
@@ -245,6 +276,12 @@ usuarios_admin.py         Usuários, permissões por área e administração do 
 financeiro_juridico.py    Resumos financeiros
 polos.py                  Clientes e polos em processos e publicações
 triagem.py                Triagem de publicações (opcional)
+documentos.py             Modelos, geração e assinatura de documentos
+contratos_honorarios.py   Contratos de honorários e parcelas
+horas.py                  Horas trabalhadas e faturamento
+modulos/                  Módulos opcionais, um por pasta
+scripts/                  Ferramentas de desenvolvimento (cofre de notas)
+notas/                    Cofre de notas do projeto (mapas gerados do código)
 notificacoes.py           Notificações
 google_integracao.py      Drive e Agenda
 asaas_integracao.py       Cobranças
@@ -381,8 +418,7 @@ Os segredos usados (`VPS_SSH_KEY`, `VPS_HOST`) ficam em *Settings → Secrets an
 
 Ideias que **não** fazem parte do sistema hoje:
 
-- modelos de documento (procuração, contrato) e assinatura eletrônica integrada;
-- contrato de honorários com geração automática de parcelas e recibo em PDF;
+- recibo em PDF dos pagamentos;
 - lembretes automáticos de cobrança ao cliente;
 - portal do cliente;
 - uso por vários escritórios na mesma instalação (hoje, cada escritório usa a sua);
@@ -392,6 +428,9 @@ Ideias que **não** fazem parte do sistema hoje:
 
 - [docs/referencia-tecnica.md](docs/referencia-tecnica.md): inventário de rotas, ferramentas MCP e comandos.
 - [docs/integracoes.md](docs/integracoes.md): operação das integrações, cofre de credenciais e triagem.
+- [PRODUCT.md](PRODUCT.md): visão de produto, público e princípios.
+- [DESIGN.md](DESIGN.md): padrões visuais do painel.
+- [notas/INDEX.md](notas/INDEX.md): cofre de notas por área; `python scripts/cofre.py` abre a interface local e `buscar <termos>` pesquisa os `.md`.
 - [CONTEXT.md](CONTEXT.md): glossário do domínio e regras de negócio.
 - [guia-do-usuario.html](guia-do-usuario.html): guia para quem usa o sistema.
 
