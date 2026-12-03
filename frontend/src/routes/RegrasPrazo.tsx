@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Badge, Button, Callout, Dialog, Flex, IconButton, Select, Switch, Tabs, Text, TextField } from '@radix-ui/themes'
-import { AlertTriangle, Info, Pencil, Plus, Trash2 } from 'lucide-react'
+import { AlertTriangle, Download, Info, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useAvisos } from '../Avisos'
 import CabecalhoPagina from '../CabecalhoPagina'
 import Carregamento from '../Carregamento'
@@ -54,10 +54,11 @@ function pareceMigrada(regra: Regra): boolean {
 /** Configurações › Regras de prazos: tipos de prazo e regras de sugestão por classe, assunto e palavras-chave. */
 export default function RegrasPrazo() {
   const { cliente } = useCliente()
-  const { podeEditar } = usePerfil()
+  const { podeEditar, nivel } = usePerfil()
   const { avisar } = useAvisos()
   const queryClient = useQueryClient()
   const editavel = podeEditar('atividades')
+  const ehAdmin = !nivel || nivel === 'administrador'
   const [aba, setAba] = useState<'regras' | 'tipos'>('regras')
   const consultaTipos = useQuery({
     queryKey: ['tipos-prazo', cliente?.token],
@@ -73,6 +74,8 @@ export default function RegrasPrazo() {
   const [excluindoTipo, setExcluindoTipo] = useState<TipoPrazo | null>(null)
   const [editandoRegra, setEditandoRegra] = useState<RascunhoRegra | null>(null)
   const [excluindoRegra, setExcluindoRegra] = useState<Regra | null>(null)
+  const [ajudaAberta, setAjudaAberta] = useState(false)
+  const [carregandoPadroes, setCarregandoPadroes] = useState(false)
 
   const tipos = consultaTipos.data ?? SEM_TIPOS
   const tiposPorId = useMemo(() => new Map(tipos.map(t => [t.id, t])), [tipos])
@@ -132,18 +135,45 @@ export default function RegrasPrazo() {
     }
   }
 
+  async function carregarPadroes() {
+    setCarregandoPadroes(true)
+    try {
+      const res = await enviarJson<{ tipos: number; regras: number }>(cliente, '/regras-prazo/padroes', {}, 'POST')
+      recarregar()
+      if (res.tipos === 0 && res.regras === 0) {
+        avisar({ texto: 'Todos os 15 modelos padrão já estavam cadastrados.' })
+      } else {
+        avisar({ texto: `Modelos padrão carregados: ${res.tipos} tipo(s) e ${res.regras} regra(s) criados.` })
+      }
+    } catch (e) {
+      falha('Não foi possível carregar os modelos padrão.', e)
+    } finally {
+      setCarregandoPadroes(false)
+    }
+  }
+
   return (
     <div className="home">
       <CabecalhoPagina
         titulo="Regras de prazos"
         descricao="Tipos de prazo e regras que sugerem um prazo quando a classe, o assunto ou o texto de uma publicação combina. A sugestão é sempre revista por você; nada é criado sozinho."
         acoes={(
-          <Button size="2" disabled={!cliente || !editavel} onClick={() => {
-            if (aba === 'regras') setEditandoRegra(novaRegra(tiposAtivos[0]?.id ?? ''))
-            else setEditandoTipo(NOVO_TIPO)
-          }}>
-            <Plus size={16} aria-hidden="true" />{aba === 'regras' ? 'Nova regra' : 'Novo tipo de prazo'}
-          </Button>
+          <Flex gap="2" align="center" wrap="wrap">
+            <Button variant="soft" color="gray" size="2" onClick={() => setAjudaAberta(true)}>
+              <Info size={16} aria-hidden="true" />Como funciona
+            </Button>
+            {ehAdmin && (
+              <Button variant="soft" size="2" disabled={!cliente || !editavel || carregandoPadroes} onClick={() => void carregarPadroes()}>
+                <Download size={16} aria-hidden="true" />{carregandoPadroes ? 'Carregando…' : 'Carregar modelos padrão'}
+              </Button>
+            )}
+            <Button size="2" disabled={!cliente || !editavel} onClick={() => {
+              if (aba === 'regras') setEditandoRegra(novaRegra(tiposAtivos[0]?.id ?? ''))
+              else setEditandoTipo(NOVO_TIPO)
+            }}>
+              <Plus size={16} aria-hidden="true" />{aba === 'regras' ? 'Nova regra' : 'Novo tipo de prazo'}
+            </Button>
+          </Flex>
         )}
       />
       {!cliente && <Text as="p" size="2" color="gray">Conecte-se na aba Acesso para ver as regras e os tipos de prazo.</Text>}
@@ -288,7 +318,59 @@ export default function RegrasPrazo() {
           </Flex>
         </Dialog.Content>
       </Dialog.Root>
+
+      <DialogAjuda aberto={ajudaAberta} onClose={() => setAjudaAberta(false)} />
     </div>
+  )
+}
+
+function DialogAjuda({ aberto, onClose }: { aberto: boolean; onClose: () => void }) {
+  return (
+    <Dialog.Root open={aberto} onOpenChange={v => { if (!v) onClose() }}>
+      <Dialog.Content maxWidth="640px">
+        <Dialog.Title>Como configurar regras de prazos</Dialog.Title>
+        <Dialog.Description size="2" color="gray">
+          As regras analisam publicações do DJEN e movimentos processuais para sugerir prazos na criação de atividades. Nada é criado automaticamente sem a sua revisão.
+        </Dialog.Description>
+        <Flex direction="column" gap="3" mt="4" style={{ maxHeight: '65vh', overflowY: 'auto' }}>
+          <Flex direction="column" gap="1">
+            <Text size="2" weight="bold">1. Cadastre o Tipo de prazo</Text>
+            <Text as="p" size="2" color="gray">
+              Na aba <strong>Tipos de prazo</strong>, defina o nome da peça ou ato (ex.: <em>Contestação</em>), a quantidade de dias (1 a 365), o tipo de contagem (<strong>Dias úteis</strong> ou <strong>Dias corridos</strong>), o início da contagem (<strong>Disponibilização no DJEN</strong> ou <strong>Data do movimento</strong>) e a base legal opcional.
+            </Text>
+          </Flex>
+          <Flex direction="column" gap="1">
+            <Text size="2" weight="bold">2. Crie a Regra de sugestão</Text>
+            <Text as="p" size="2" color="gray">
+              Na aba <strong>Regras</strong>, vincule um tipo de prazo ativo e preencha ao menos um critério:
+            </Text>
+            <Text as="p" size="2" color="gray">
+              • <strong>Assunto ou classe (TPU)</strong>: restringe a regra a determinadas classes ou assuntos processuais (até 20 itens).<br />
+              • <strong>Tipo da publicação</strong>: vale somente para publicações do DJEN (ex.: <em>Intimação</em>, <em>Sentença</em>, <em>Decisão</em>, <em>Despacho</em>, <em>Acórdão</em>). Não casa movimentos.<br />
+              • <strong>Palavras-chave</strong>: aceita palavras soltas, <code>&quot;frase exata&quot;</code> entre aspas e os operadores <code>e</code>, <code>ou</code> e <code>sem</code> (<code>e</code> vale antes de <code>ou</code>; sem parênteses). Confira sempre a prévia verde antes de salvar.<br />
+              • <strong>Casar quando</strong>: use <strong>E</strong> (todos os critérios) quando combinar classe/assunto + tipo de publicação + palavras-chave para evitar falsos positivos; use <strong>OU</strong> para regras amplas.
+            </Text>
+          </Flex>
+          <Flex direction="column" gap="1">
+            <Text size="2" weight="bold">Exemplos rápidos</Text>
+            <Text as="p" size="2" color="gray">
+              • <strong>Cível — Contestação</strong>: 15 dias úteis · Movimento · <code>CPC art. 335</code> · Palavras: <code>contestar ou &quot;apresentar contestação&quot; sem recurso</code>.<br />
+              • <strong>Cível — Embargos de Declaração</strong>: 5 dias úteis · DJEN · <code>CPC art. 1.023</code> · Tipo pub.: <em>Sentença</em>, <em>Decisão</em>, <em>Acórdão</em>.<br />
+              • <strong>Trabalhista — Recurso Ordinário</strong>: 8 dias úteis · DJEN · <code>CLT art. 895</code> · Classe: <em>Ação Trabalhista</em> + Tipo pub.: <em>Sentença</em> (<code>E</code>).
+            </Text>
+          </Flex>
+          <Callout.Root color="amber" size="1">
+            <Callout.Icon><Info size={14} /></Callout.Icon>
+            <Callout.Text>
+              A sugestão de prazo é um apoio operacional: confira sempre o termo inicial (ex.: juntada de mandado/AR, intimação em audiência), feriados locais, suspensões e prazos em dobro.
+            </Callout.Text>
+          </Callout.Root>
+        </Flex>
+        <Flex gap="3" mt="4" justify="end">
+          <Dialog.Close><Button variant="soft">Entendi</Button></Dialog.Close>
+        </Flex>
+      </Dialog.Content>
+    </Dialog.Root>
   )
 }
 

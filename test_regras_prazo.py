@@ -441,6 +441,15 @@ class SugestoesTest(unittest.TestCase):
             with self.assertRaises(ValueError, msg=str(evento)[:60]):
                 self.repo.sugestoes(self.caso["id"], evento)
 
+    def test_semear_padroes_cria_15_modelos_e_e_idempotente(self):
+        self.assertEqual(len(regras_prazo.MODELOS_PADRAO), 15)
+        primeiro = regras_prazo.semear_padroes(self.caminho)
+        self.assertEqual(primeiro, {"tipos": 15, "regras": 15})
+        self.assertEqual(len(self.repo.listar_tipos()), 15)
+        self.assertEqual(len(self.repo.listar_regras()), 15)
+        segundo = regras_prazo.semear_padroes(self.caminho)
+        self.assertEqual(segundo, {"tipos": 0, "regras": 0})
+
 
 if __name__ == "__main__":
     unittest.main()

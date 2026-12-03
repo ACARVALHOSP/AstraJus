@@ -667,3 +667,163 @@ class Repositorio:
         saida.sort(key=lambda s: (-(bool(s["regra"]["escopo"]) + bool(s["regra"]["palavras"]) + bool(s["regra"]["tipos_publicacao"])),
                                   normalizar(s["regra"]["nome"]), s["regra"]["id"]))
         return saida
+
+
+MODELOS_PADRAO: tuple[dict, ...] = (
+    # Matéria Cível (CPC/2015 e Lei 9.099/95)
+    {
+        "tipo": {"nome": "Contestação (Cível)", "dias": 15, "contagem": "uteis",
+                 "base_legal": "CPC art. 335", "inicio": "movimento"},
+        "regra": {"nome": "Cível – Contestação", "escopo": [],
+                  "tipos_publicacao": ["Intimação"],
+                  "palavras": 'contestar sem recurso ou "apresentar contestação" sem recurso',
+                  "combinacao": "e"},
+    },
+    {
+        "tipo": {"nome": "Réplica à Contestação", "dias": 15, "contagem": "uteis",
+                 "base_legal": "CPC arts. 350 e 351", "inicio": "disponibilizacao"},
+        "regra": {"nome": "Cível – Réplica à Contestação", "escopo": [],
+                  "tipos_publicacao": ["Intimação", "Despacho"],
+                  "palavras": 'réplica ou "impugnação à contestação" ou "manifestar sobre a contestação"',
+                  "combinacao": "e"},
+    },
+    {
+        "tipo": {"nome": "Especificação de Provas", "dias": 5, "contagem": "uteis",
+                 "base_legal": "CPC art. 357 / art. 218, § 3º", "inicio": "disponibilizacao"},
+        "regra": {"nome": "Cível – Especificação de Provas", "escopo": [],
+                  "tipos_publicacao": ["Intimação", "Despacho"],
+                  "palavras": '"especificar provas" ou "especificação de provas" ou "provas que pretendem produzir"',
+                  "combinacao": "e"},
+    },
+    {
+        "tipo": {"nome": "Manifestação sobre Laudo Pericial", "dias": 15, "contagem": "uteis",
+                 "base_legal": "CPC art. 477, § 1º", "inicio": "disponibilizacao"},
+        "regra": {"nome": "Cível – Manifestação sobre Laudo Pericial", "escopo": [],
+                  "tipos_publicacao": ["Intimação", "Despacho"],
+                  "palavras": '"laudo pericial" e manifestar sem recurso',
+                  "combinacao": "e"},
+    },
+    {
+        "tipo": {"nome": "Embargos de Declaração (Cível)", "dias": 5, "contagem": "uteis",
+                 "base_legal": "CPC art. 1.023", "inicio": "disponibilizacao"},
+        "regra": {"nome": "Cível – Embargos de Declaração", "escopo": [],
+                  "tipos_publicacao": ["Sentença", "Decisão", "Acórdão"],
+                  "palavras": 'julgo sem trabalhista ou "decisão interlocutória" sem trabalhista ou acórdão sem trabalhista',
+                  "combinacao": "e"},
+    },
+    {
+        "tipo": {"nome": "Apelação / Contrarrazões", "dias": 15, "contagem": "uteis",
+                 "base_legal": "CPC art. 1.003, § 5º e art. 1.010", "inicio": "disponibilizacao"},
+        "regra": {"nome": "Cível – Apelação / Contrarrazões", "escopo": [],
+                  "tipos_publicacao": ["Sentença", "Intimação"],
+                  "palavras": '"julgo procedente" sem "juizado especial" ou "julgo improcedente" sem "juizado especial" ou "contrarrazões de apelação"',
+                  "combinacao": "e"},
+    },
+    {
+        "tipo": {"nome": "Agravo de Instrumento / Contrarrazões", "dias": 15, "contagem": "uteis",
+                 "base_legal": "CPC art. 1.003, § 5º e art. 1.015", "inicio": "disponibilizacao"},
+        "regra": {"nome": "Cível – Agravo de Instrumento / Contrarrazões", "escopo": [],
+                  "tipos_publicacao": ["Decisão", "Intimação"],
+                  "palavras": '"tutela de urgência" ou "contraminuta ao agravo" ou "agravo de instrumento"',
+                  "combinacao": "e"},
+    },
+    {
+        "tipo": {"nome": "Impugnação ao Cumprimento de Sentença", "dias": 15, "contagem": "uteis",
+                 "base_legal": "CPC art. 525", "inicio": "disponibilizacao"},
+        "regra": {"nome": "Cível – Impugnação ao Cumprimento de Sentença", "escopo": [],
+                  "tipos_publicacao": ["Intimação"],
+                  "palavras": '"art. 523" ou "cumprimento de sentença" e "pagamento voluntário"',
+                  "combinacao": "e"},
+    },
+    {
+        "tipo": {"nome": "Embargos à Execução (Título Extrajudicial)", "dias": 15, "contagem": "uteis",
+                 "base_legal": "CPC art. 915", "inicio": "movimento"},
+        "regra": {"nome": "Cível – Embargos à Execução", "escopo": [],
+                  "tipos_publicacao": ["Intimação"],
+                  "palavras": '"embargos à execução" sem trabalhista ou "título extrajudicial" e citação',
+                  "combinacao": "e"},
+    },
+    {
+        "tipo": {"nome": "Recurso Inominado / Contrarrazões (JEC)", "dias": 10, "contagem": "uteis",
+                 "base_legal": "Lei 9.099/95, art. 42", "inicio": "disponibilizacao"},
+        "regra": {"nome": "Cível (JEC) – Recurso Inominado", "escopo": [],
+                  "tipos_publicacao": ["Sentença", "Intimação"],
+                  "palavras": '"recurso inominado" ou "juizado especial" e sentença',
+                  "combinacao": "e"},
+    },
+    # Matéria Trabalhista (CLT)
+    {
+        "tipo": {"nome": "Recurso Ordinário (RO) / Contrarrazões", "dias": 8, "contagem": "uteis",
+                 "base_legal": "CLT art. 895", "inicio": "disponibilizacao"},
+        "regra": {"nome": "Trabalhista – Recurso Ordinário / Contrarrazões",
+                  "escopo": [{"tipo": "classe", "codigo": None, "nome": "Ação Trabalhista - Rito Ordinário"}],
+                  "tipos_publicacao": ["Sentença", "Intimação"],
+                  "palavras": '"recurso ordinário" ou "vara do trabalho" e sentença',
+                  "combinacao": "e"},
+    },
+    {
+        "tipo": {"nome": "Embargos de Declaração (Trabalhista)", "dias": 5, "contagem": "uteis",
+                 "base_legal": "CLT art. 897-A", "inicio": "disponibilizacao"},
+        "regra": {"nome": "Trabalhista – Embargos de Declaração",
+                  "escopo": [{"tipo": "classe", "codigo": None, "nome": "Ação Trabalhista - Rito Ordinário"}],
+                  "tipos_publicacao": ["Sentença", "Decisão", "Acórdão"],
+                  "palavras": 'sentença ou acórdão ou "embargos de declaração"',
+                  "combinacao": "e"},
+    },
+    {
+        "tipo": {"nome": "Agravo de Petição / Contraminuta", "dias": 8, "contagem": "uteis",
+                 "base_legal": "CLT art. 897, alínea a", "inicio": "disponibilizacao"},
+        "regra": {"nome": "Trabalhista – Agravo de Petição", "escopo": [],
+                  "tipos_publicacao": ["Decisão", "Sentença", "Intimação"],
+                  "palavras": '"agravo de petição" ou "embargos à execução" e trabalhista',
+                  "combinacao": "e"},
+    },
+    {
+        "tipo": {"nome": "Agravo de Instrumento (Trabalhista)", "dias": 8, "contagem": "uteis",
+                 "base_legal": "CLT art. 897, alínea b", "inicio": "disponibilizacao"},
+        "regra": {"nome": "Trabalhista – Agravo de Instrumento", "escopo": [],
+                  "tipos_publicacao": ["Decisão", "Despacho"],
+                  "palavras": '"denego seguimento" e recurso ou "nego seguimento" e recurso',
+                  "combinacao": "e"},
+    },
+    {
+        "tipo": {"nome": "Recurso de Revista (RR) / Contrarrazões", "dias": 8, "contagem": "uteis",
+                 "base_legal": "CLT art. 896", "inicio": "disponibilizacao"},
+        "regra": {"nome": "Trabalhista – Recurso de Revista", "escopo": [],
+                  "tipos_publicacao": ["Acórdão", "Intimação"],
+                  "palavras": '"recurso de revista" ou acórdão e trt',
+                  "combinacao": "e"},
+    },
+)
+
+
+def semear_padroes(caminho, *, usuario: str = "padrão") -> dict[str, int]:
+    """Insere os 15 tipos e regras padrão (Cível e Trabalhista) sem duplicar os existentes."""
+    repo = Repositorio(caminho)
+    tipos_existentes = {normalizar(t["nome"]): t["id"] for t in repo.listar_tipos()}
+    regras_existentes = {normalizar(r["nome"]) for r in repo.listar_regras()}
+    tipos_criados = 0
+    regras_criadas = 0
+    for item in MODELOS_PADRAO:
+        t_dados = item["tipo"]
+        chave_tipo = normalizar(t_dados["nome"])
+        tipo_id = tipos_existentes.get(chave_tipo)
+        if tipo_id is None:
+            criado = repo.criar_tipo({**t_dados, "ativo": True}, usuario=usuario)
+            tipo_id = criado["id"]
+            tipos_existentes[chave_tipo] = tipo_id
+            tipos_criados += 1
+        r_dados = item["regra"]
+        if normalizar(r_dados["nome"]) not in regras_existentes:
+            repo.criar_regra({**r_dados, "tipo_id": tipo_id, "ativo": True}, usuario=usuario)
+            regras_existentes.add(normalizar(r_dados["nome"]))
+            regras_criadas += 1
+    return {"tipos": tipos_criados, "regras": regras_criadas}
+
+
+if __name__ == "__main__":
+    import sys
+
+    destino = sys.argv[1] if len(sys.argv) > 1 else "cnj.db"
+    resultado = semear_padroes(destino)
+    print(f"{destino}: {resultado['tipos']} tipo(s) e {resultado['regras']} regra(s) criados.")
