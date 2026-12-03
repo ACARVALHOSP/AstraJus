@@ -270,6 +270,13 @@
   font-variant-numeric: tabular-nums;
 }
 
+.td-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 /* Barra flutuante de seleção em massa */
 .td-barra-lote {
   position: fixed;

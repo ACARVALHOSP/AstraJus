@@ -27,7 +27,13 @@
 }
 .oab-linha-selecionada > td { background: var(--accent-a2); }
 .oab-data { font-weight: 600; font-variant-numeric: tabular-nums; }
-.oab-numero { font-weight: 500; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.oab-numero {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .oab-secundario { margin-top: 2px; font-size: 13px; color: var(--gray-11); }
 .oab-ordenar {
   font: inherit; text-transform: inherit; letter-spacing: inherit; color: inherit;

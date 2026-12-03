@@ -310,7 +310,7 @@ export default function Atividades() {
       cell: ({ row }) => (
         <>
           <button type="button" className="atividades-link" title={tituloProcesso(row.original)} onClick={() => abrirProcesso(row.original)}>{tituloProcesso(row.original)}</button>
-          {processoNumero(row.original) && <div className="atividades-secundario">{processoNumero(row.original)}</div>}
+          {processoNumero(row.original) && <div className="atividades-secundario td-mono">{processoNumero(row.original)}</div>}
         </>
       ),
     },
@@ -355,7 +355,7 @@ export default function Atividades() {
             <div>
               <div className="td-painel-rotulo">Processo</div>
               <button type="button" className="atividades-link" onClick={() => abrirProcesso(a)}>{tituloProcesso(a)}</button>
-              {processoNumero(a) && <div className="atividades-secundario">{processoNumero(a)}</div>}
+              {processoNumero(a) && <div className="atividades-secundario td-mono">{processoNumero(a)}</div>}
             </div>
             <div>
               <div className="td-painel-rotulo">Responsável</div>
