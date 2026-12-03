@@ -42,6 +42,33 @@ class FontesHttpTest(test_unit.CapaProcessoHttpTest):
         self.assertEqual((capa['tribunal'],capa['classe'],capa['orgao_julgador'],capa['nivel_sigilo']),('TJSP','Classe DataJud','Vara DataJud',0))
         self.assertNotIn('aviso',capa)
 
+    def test_capa_degrada_para_djen_quando_datajud_falha(self):
+        self.gestao.salvar_capa_processo(self.caso['id'], self.numero, self.agora,
+            tribunal='TJSP', grau='G1', movimentos=[{'codigo': 1}])
+        djen = {'itens': [{
+            'data_disponibilizacao': '2026-11-10',
+            'siglaTribunal': 'TJSP',
+            'nomeClasse': 'PROCEDIMENTO COMUM CÍVEL',
+            'nomeOrgao': '1ª Vara Cível',
+            'destinatarios': [{'nome': 'AUTOR TESTE', 'polo': 'A'}],
+            'destinatarioadvogados': [{'nome': 'ADV', 'numero_oab': '12345', 'uf_oab': 'SP'}],
+        }]}
+        erro_dj = {**server._erro('Falha ao consultar o DataJud após 2 tentativas (HTTP 504).'), 'temporario': True}
+        with patch.object(server, 'consultar_processo_datajud', AsyncMock(return_value=erro_dj)), \
+                patch.object(server, 'consultar_publicacoes_djen', AsyncMock(return_value=djen)):
+            unificado = asyncio.run(server.consultar_processo_unificado('tjsp', self.numero))
+            self.assertNotIn('erro', unificado)
+            self.assertTrue(unificado['datajud_indisponivel'])
+            self.assertTrue(unificado['datajud_temporario'])
+            self.assertEqual(len(unificado['partes']), 1)
+            self.assertIn('DataJud indisponível', unificado['aviso'])
+
+            status, capa = self._chamar('POST', 'atualizar', {'tribunal': 'tjsp'})
+        self.assertEqual(status, 200)
+        self.assertEqual(capa['orgao_julgador'], '1ª Vara Cível')
+        self.assertEqual(capa['movimentos'], [{'codigo': 1}])  # preservou o histórico anterior
+        self.assertIn('DataJud está indisponível', capa['aviso'])
+
 class ExtracaoDjenTest(unittest.TestCase):
     def test_campos_da_publicacao_mais_recente_que_os_informa(self):
         djen={'itens':[

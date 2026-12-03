@@ -37,6 +37,7 @@ class _Base(unittest.TestCase):
             mock.patch.object(server, "_SEM_DATAJUD", None),
             mock.patch.object(server, "_LOCK_INTERVALO_DATAJUD", None),
             mock.patch.object(server, "_ULTIMO_INICIO_DATAJUD", 0.0),
+            mock.patch.object(server, "_CIRCUIT_DATAJUD", server.CircuitBreaker("DataJud")),
         ]
         for p in self._patches:
             p.start()
@@ -95,6 +96,48 @@ class RetentativaTest(_Base):
         self.assertEqual(len(self.chamadas), server.DATAJUD_TENTATIVAS)
         self.assertEqual(len(dormidas), server.DATAJUD_TENTATIVAS - 1)
 
+    def test_interativo_usa_duas_tentativas_e_fundo_usa_quatro(self):
+        self.assertEqual(server.DATAJUD_TENTATIVAS, 2)
+        self.assertEqual(server.DATAJUD_TENTATIVAS_FUNDO, 4)
+        self.responder(httpx.Response(504))
+        dormidas: list[float] = []
+
+        async def dormir(segundos):
+            dormidas.append(segundos)
+
+        with mock.patch.object(server.asyncio, "sleep", dormir):
+            res_fundo = _rodar(server._datajud_post_com_retry(URL, HEADERS, CORPO, em_fundo=True))
+
+        self.assertTrue(res_fundo.get("erro"))
+        self.assertEqual(len(self.chamadas), 4)
+        self.assertEqual(len(dormidas), 3)
+
+    def test_circuito_aberto_falha_rapido_e_semi_aberto_faz_sonda_unica(self):
+        agora = [1000.0]
+        cb = server.CircuitBreaker("DataJud", falhas_para_abrir=2, cooldown_s=600.0, agora=lambda: agora[0])
+        self.responder(httpx.Response(504))
+
+        async def dormir(_):
+            pass
+
+        with mock.patch.object(server, "_CIRCUIT_DATAJUD", cb), \
+                mock.patch.object(server.asyncio, "sleep", dormir):
+            _rodar(server._datajud_post_com_retry(URL, HEADERS, CORPO))
+            _rodar(server._datajud_post_com_retry(URL, HEADERS, CORPO))
+            self.assertEqual(cb.estado, server.CircuitBreaker.ABERTO)
+            chamadas_antes = len(self.chamadas)
+            bloqueado = _rodar(server._datajud_post_com_retry(URL, HEADERS, CORPO))
+            self.assertTrue(bloqueado.get("circuito_aberto"))
+            self.assertTrue(bloqueado.get("temporario"))
+            self.assertEqual(len(self.chamadas), chamadas_antes)  # 0 chamadas à rede
+
+            # Após o cooldown, entra em semi-aberto e faz apenas 1 sonda (não 2 nem 4).
+            agora[0] += 601.0
+            sonda = _rodar(server._datajud_post_com_retry(URL, HEADERS, CORPO, em_fundo=True))
+            self.assertTrue(sonda.get("erro"))
+            self.assertEqual(len(self.chamadas), chamadas_antes + 1)
+            self.assertEqual(cb.estado, server.CircuitBreaker.ABERTO)
+
 
 class LimitadorTest(_Base):
     def test_semaforo_limita_chamadas_simultaneas(self):
@@ -126,6 +169,42 @@ class LimitadorTest(_Base):
         self.assertEqual(len(respostas), 6)
         self.assertTrue(all(r.status_code == 200 for r in respostas))
         self.assertEqual(pico, 2)
+
+    def test_interativo_tem_prioridade_sobre_background_na_fila(self):
+        ordem: list[str] = []
+        liberar_primeira = None
+
+        async def handler(request: httpx.Request) -> httpx.Response:
+            tag = request.headers.get("X-Tag", "")
+            ordem.append(tag)
+            if tag == "ocupando":
+                await liberar_primeira.wait()
+            return httpx.Response(200, json={"hits": {}})
+
+        server._TRANSPORTE_HTTP = httpx.MockTransport(handler)
+
+        async def cenario():
+            nonlocal liberar_primeira
+            liberar_primeira = asyncio.Event()
+            t1 = asyncio.create_task(
+                server._datajud_post_com_retry(URL, {**HEADERS, "X-Tag": "ocupando"}, CORPO, em_fundo=False)
+            )
+            await asyncio.sleep(0.02)
+            # Interativo entra esperando enquanto o fundo também tenta entrar; o fundo deve ceder.
+            t_inter = asyncio.create_task(
+                server._datajud_post_com_retry(URL, {**HEADERS, "X-Tag": "interativo"}, CORPO, em_fundo=False)
+            )
+            t_fundo = asyncio.create_task(
+                server._datajud_post_com_retry(URL, {**HEADERS, "X-Tag": "fundo"}, CORPO, em_fundo=True)
+            )
+            await asyncio.sleep(0.02)
+            liberar_primeira.set()
+            await asyncio.gather(t1, t_inter, t_fundo)
+
+        with mock.patch.object(server, "DATAJUD_MAX_CONCORRENTES", 1):
+            _rodar(cenario())
+
+        self.assertEqual(ordem, ["ocupando", "interativo", "fundo"])
 
 
 if __name__ == "__main__":

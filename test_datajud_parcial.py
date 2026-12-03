@@ -44,6 +44,16 @@ def _parcial(shards_falhos: int = 14, total: int = 1) -> httpx.Response:
     })
 
 
+def _parcial_com_hits(shards_falhos: int = 7, fontes: list[dict] | None = None) -> httpx.Response:
+    """HTTP 200 com shards falhos, mas trazendo documentos válidos em hits.hits."""
+    lista = fontes if fontes is not None else [FONTE]
+    return httpx.Response(200, json={
+        "_shards": {"total": 20, "successful": 20 - shards_falhos, "failed": shards_falhos},
+        "timed_out": False,
+        "hits": {"total": {"value": len(lista), "relation": "eq"}, "hits": [{"_source": f} for f in lista]},
+    })
+
+
 def _completa(fonte: dict = FONTE) -> httpx.Response:
     return httpx.Response(200, json={
         "_shards": {"total": 20, "successful": 20, "failed": 0},
@@ -89,6 +99,7 @@ class _Base(unittest.TestCase):
             mock.patch.object(server, "_LOCK_INTERVALO_DATAJUD", None),
             mock.patch.object(server, "_ULTIMO_INICIO_DATAJUD", 0.0),
             mock.patch.object(server, "_CACHE_DATAJUD", None),
+            mock.patch.object(server, "_CIRCUIT_DATAJUD", server.CircuitBreaker("DataJud")),
         ]
         for p in self._patches:
             p.start()
@@ -170,6 +181,71 @@ class RespostaParcialTest(_Base):
         self.assertEqual(len(resultado["processos"]), 1)
         self.assertIn(chave, cache.gravados)
 
+    def test_parcial_com_hits_tenta_no_maximo_um_refinamento_e_devolve_melhor(self):
+        self.responder(_parcial_com_hits(shards_falhos=7), httpx.Response(504))
+        cache = _CacheFalso()
+        with mock.patch.object(server, "_CACHE_DATAJUD", cache):
+            resultado = asyncio.run(server.consultar_processo_datajud("tjsp", NUMERO))
+
+        self.assertTrue(resultado["encontrado"])
+        self.assertNotIn("erro", resultado)
+        self.assertTrue(resultado["parcial"])
+        self.assertEqual(resultado["shards_falhos"], 7)
+        self.assertIn("Resposta parcial", resultado["aviso"])
+        self.assertEqual(len(resultado["processos"]), 1)
+        self.assertEqual(len(self.chamadas), 2)  # 1 inicial + 1 retry de refinamento
+        self.assertEqual(cache.gravados, {})  # parcial não sobrescreve cache completo
+
+    def test_parcial_com_hits_seguida_de_completa_devolve_completa_e_cacheia(self):
+        self.responder(_parcial_com_hits(shards_falhos=7), _completa())
+        cache = _CacheFalso()
+        with mock.patch.object(server, "_CACHE_DATAJUD", cache):
+            resultado = asyncio.run(server.consultar_processo_datajud("tjsp", NUMERO))
+
+        self.assertTrue(resultado["encontrado"])
+        self.assertNotIn("parcial", resultado)
+        self.assertEqual(len(self.chamadas), 2)
+        self.assertIn(f"v2:tjsp:{NUMERO}", cache.gravados)
+
+    def test_stale_on_error_devolve_cache_expirado_e_snapshot_duravel(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        banco = Path(tmp.name) / "cache.sqlite"
+        cache = db.CacheDataJud(banco, ttl_s=-1.0)  # TTL já expirado
+        chave = f"v2:tjsp:{NUMERO}"
+        cache.gravar(chave, {"encontrado": True, "total": 1, "processos": [server._extrair_processo_datajud(FONTE)]})
+        self.responder(httpx.Response(504))
+        with mock.patch.object(server, "_CACHE_DATAJUD", cache):
+            resultado = asyncio.run(server.consultar_processo_datajud("tjsp", NUMERO))
+        self.assertTrue(resultado["encontrado"])
+        self.assertTrue(resultado["cache_expirado"])
+        self.assertIn("última consulta salva", resultado["aviso"])
+
+        # Em modo background, não deve devolver cache expirado (precisa propagar o erro para a fila).
+        token = server._DATAJUD_CONTEXTO_FUNDO.set(True)
+        try:
+            with mock.patch.object(server, "_CACHE_DATAJUD", cache), \
+                    mock.patch.object(server, "_CIRCUIT_DATAJUD", server.CircuitBreaker("DataJud")):
+                fundo = asyncio.run(server.consultar_processo_datajud("tjsp", NUMERO))
+        finally:
+            server._DATAJUD_CONTEXTO_FUNDO.reset(token)
+        self.assertTrue(fundo.get("erro"))
+        self.assertTrue(fundo.get("temporario"))
+
+        # Sem entrada no cache_datajud, cai para o snapshot durável processos_datajud mesmo com circuito aberto.
+        banco2 = Path(tmp.name) / "snap.sqlite"
+        db.RegistroClientesCasos(banco2).salvar_datajud(NUMERO, "tjsp", [FONTE])
+        cache2 = db.CacheDataJud(banco2, ttl_s=3600.0)
+        cb_aberto = server.CircuitBreaker("DataJud", falhas_para_abrir=1, cooldown_s=600.0)
+        cb_aberto.registrar_falha()
+        self.chamadas.clear()
+        with mock.patch.object(server, "_CACHE_DATAJUD", cache2), \
+                mock.patch.object(server, "_CIRCUIT_DATAJUD", cb_aberto):
+            snap = asyncio.run(server.consultar_processo_datajud("tjsp", NUMERO))
+        self.assertTrue(snap["encontrado"])
+        self.assertTrue(snap["cache_expirado"])
+        self.assertEqual(len(self.chamadas), 0)  # fail-fast pelo circuit breaker + snapshot local
+
 
 class RodadasJobMovimentosTest(unittest.TestCase):
     """O job de movimentos só encerra quando não resta processo com falha temporária."""
@@ -180,6 +256,9 @@ class RodadasJobMovimentosTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
+        p_cb = mock.patch.object(server, "_CIRCUIT_DATAJUD", server.CircuitBreaker("DataJud"))
+        p_cb.start()
+        self.addCleanup(p_cb.stop)
         self.gestao = db.RegistroClientesCasos(Path(self.tmp.name) / "teste.db")
         self.agora = lambda: datetime(2026, 1, 1)
         cliente = self.gestao.criar_cliente("Cliente", None, None, self.agora)
@@ -240,6 +319,50 @@ class RodadasJobMovimentosTest(unittest.TestCase):
         self.assertTrue(retorno)
         capa = self.gestao.obter_capa_processo(self.caso_a["id"], self.NUMERO_A)
         self.assertEqual(len(capa["movimentos"]), 1)
+
+    def test_circuito_aberto_interrompe_rodadas_sem_chamar_datajud(self):
+        cb = server.CircuitBreaker("DataJud", falhas_para_abrir=1, cooldown_s=600.0)
+        cb.registrar_falha()
+        consulta = mock.AsyncMock()
+        dormidas: list[float] = []
+
+        async def dormir(segundos):
+            dormidas.append(segundos)
+
+        with mock.patch.object(server, "_CIRCUIT_DATAJUD", cb), \
+                mock.patch.object(server, "consultar_processo_datajud", consulta), \
+                mock.patch.object(server.asyncio, "sleep", dormir):
+            retorno = asyncio.run(server._atualizar_movimentos_processos(self.gestao, self.agora))
+
+        self.assertFalse(retorno)
+        consulta.assert_not_awaited()
+        self.assertEqual(dormidas, [])
+
+    def test_falha_temporaria_na_checagem_de_movimentos_nao_chama_montar_capa_e_respeita_teto(self):
+        self.gestao.salvar_capa_processo(
+            self.caso_a["id"], self.NUMERO_A, self.agora, tribunal="TJSP",
+            movimentos=FONTE["movimentos"],
+        )
+        montar = mock.AsyncMock()
+        mov_erro = mock.AsyncMock(return_value={"erro": True, "temporario": True, "mensagem": "504"})
+        dormidas: list[float] = []
+
+        async def dormir(segundos):
+            dormidas.append(segundos)
+
+        with mock.patch.object(server, "_CIRCUIT_DATAJUD", server.CircuitBreaker("DataJud")), \
+                mock.patch.object(server, "consultar_processo_datajud", mock.AsyncMock(return_value={"encontrado": False})), \
+                mock.patch.object(server, "consultar_movimentos_datajud", mov_erro), \
+                mock.patch.object(server, "_montar_capa_via_tribunal", montar), \
+                mock.patch.object(server, "DATAJUD_RODADAS_MAX", 3), \
+                mock.patch.object(server, "DATAJUD_RODADA_INTERVALO_S", 60.0), \
+                mock.patch.object(server.asyncio, "sleep", dormir):
+            retorno = asyncio.run(server._atualizar_movimentos_processos(self.gestao, self.agora))
+
+        self.assertFalse(retorno)
+        montar.assert_not_awaited()  # não dobra a chamada para _montar_capa_via_tribunal
+        self.assertEqual(mov_erro.await_count, 3)  # limitado por DATAJUD_RODADAS_MAX=3
+        self.assertEqual(dormidas, [60.0, 120.0])  # backoff exponencial entre rodadas
 
 
 if __name__ == "__main__":
