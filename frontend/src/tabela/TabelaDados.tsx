@@ -269,8 +269,18 @@ export function TabelaDados<T extends RowData>({
               <tr key={hg.id}>
                 {hg.headers.map(header => {
                   const meta = (header.column.columnDef.meta ?? {}) as ColunaMeta
-                  const podeOrdenar = header.column.getCanSort()
-                  const direcao = header.column.getIsSorted()
+                  const podeOrdenar = header.column.columnDef.enableSorting !== false && Boolean(onSortingChange || header.column.getCanSort())
+                  const itemOrdem = sorting?.find(s => s.id === header.column.id)
+                  const direcao = header.column.getIsSorted() || (itemOrdem ? (itemOrdem.desc ? 'desc' : 'asc') : false)
+                  const alternarOrdenacao = () => {
+                    if (header.column.getCanSort()) {
+                      header.column.toggleSorting(direcao === 'asc')
+                      return
+                    }
+                    if (!onSortingChange) return
+                    const nova: SortingState = [{ id: header.column.id, desc: direcao === 'asc' }]
+                    onSortingChange(nova)
+                  }
                   const thClass = [
                     meta.cabecalhoClassName ?? meta.className,
                     meta.controle ? 'td-col-controle' : '',
@@ -289,7 +299,7 @@ export function TabelaDados<T extends RowData>({
                         <button
                           type="button"
                           className={`td-th-ordenar${direcao ? ' td-th-ordenar--ativo' : ''}`}
-                          onClick={header.column.getToggleSortingHandler()}
+                          onClick={alternarOrdenacao}
                         >
                           {flexRender(header.column.columnDef.header, header.getContext())}
                           {direcao === 'asc'
