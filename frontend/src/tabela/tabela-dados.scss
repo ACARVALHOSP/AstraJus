@@ -44,7 +44,7 @@
   border: 1px solid var(--gray-a5);
   border-radius: var(--radius-3);
   background: var(--color-panel-solid);
-  overflow: hidden;
+  overflow: clip;
   min-height: 420px;
 }
 
@@ -89,13 +89,15 @@
 
 .td-split-painel {
   flex-shrink: 0;
+  align-self: flex-start;
   max-width: 55vw;
   min-width: 300px;
   border-left: 1px solid var(--gray-a4);
   background: var(--gray-1);
   display: flex;
   flex-direction: column;
-  max-height: 78vh;
+  height: calc(100vh - 72px);
+  max-height: calc(100vh - 72px);
   position: sticky;
   top: 0;
 }
