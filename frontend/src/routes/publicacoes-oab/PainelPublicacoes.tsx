@@ -2,11 +2,11 @@ import LinhaFiltros from '../../LinhaFiltros'
 import { useAvisos } from '../../Avisos'
 import CabecalhoPagina from '../../CabecalhoPagina'
 import CampoData from '../../CampoData'
-import TabelaResponsiva from '../../TabelaResponsiva'
 import AcoesTabela from '../../AcoesTabela'
 import Carregamento from '../../Carregamento'
-import { Fragment, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
-import { AlertTriangle, Archive, Check, ChevronDown, ChevronRight, FilePlus, Info, Keyboard, Link2, Unlink } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
+import type { RowSelectionState, SortingState } from '@tanstack/react-table'
+import { AlertTriangle, Archive, Check, FilePlus, Info, Keyboard, Link2, PanelRight, Unlink } from 'lucide-react'
 import { Badge, Button, Callout, Checkbox, Dialog, Flex, IconButton, Popover, Select, Text, TextField } from '@radix-ui/themes'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCliente } from '../../api/ClienteContext'
@@ -16,6 +16,17 @@ import { useNavegacao } from '../../api/NavegacaoContext'
 import { useFiltrosUrl } from '../../api/useFiltrosUrl'
 import { formatarNomeExibicao, formatarNumeroCNJ } from '../../utils/formatadores'
 import { useEstreita } from '../../utils/useEstreita'
+import {
+  BarraLoteFlutuante,
+  BarraViews,
+  SplitViewTabela,
+  TabelaDados,
+  useViewsSalvas,
+  type ColunaMeta,
+  type ColunaTabela,
+  type ViewPadrao,
+  type ViewSalva,
+} from '../../tabela'
 import {
   advogadosPublicacao, CHAVE_COLUNAS, COLUNAS_OPCIONAIS, COR_STATUS, corTipo, dataCaptura, dataCapturaCurta, dataDivulgacao, lerPreferencias,
   nomePublicacao, numeroPublicacao, orgaoPublicacao, ROTULO_STATUS, urlPublicacao, type ContagemStatus, type PublicacaoOab,
@@ -67,7 +78,7 @@ export default function PainelPublicacoes({ Captura, abas }: { Captura: Componen
   const estreita = useEstreita()
   // Filtros, ordem e página ficam na URL ("#/publicacoes-oab?status=tratada&pagina=2"): recarregar ou compartilhar mantém a lista.
   const [filtros, setFiltros] = useFiltrosUrl('publicacoes-oab',
-    { status: 'nao_tratada', tipo: '', referencia: '', periodo: '', desde: '', ate: '', busca: '', ordem: '', prio: '', pagina: '1', tamanho: '20' },
+    { status: 'nao_tratada', tipo: '', referencia: '', periodo: '', desde: '', ate: '', busca: '', ordem: '', prio: '', pagina: '1', tamanho: '20', view: '' },
     {
       normalizar: f => ({
         ...f,
@@ -81,6 +92,7 @@ export default function PainelPublicacoes({ Captura, abas }: { Captura: Componen
         tamanho: ['10', '20', '50', '100'].includes(f.tamanho) ? f.tamanho : '20',
       }),
     })
+  const { views: viewsSalvas, criarView, criando: salvandoView, excluirView } = useViewsSalvas('publicacoes-oab')
   const status = filtros.status as Status | ''
   const tipo = filtros.tipo
   // referências escolhidas ficam na URL separadas por "|"
@@ -174,10 +186,33 @@ export default function PainelPublicacoes({ Captura, abas }: { Captura: Componen
   const ocupada = carregando || operacao || modal !== null
   const lote = selecionadas.size > 0
   const todasPagina = publicacoes.length > 0 && publicacoes.every(p => selecionadas.has(p.hash))
-  const algumasPagina = publicacoes.some(p => selecionadas.has(p.hash)) && !todasPagina
   const totalPaginas = Math.max(1, Math.ceil(total / tamanho))
   const primeira = total ? (pagina - 1) * tamanho + 1 : 0, ultima = Math.min(total, pagina * tamanho)
   const filtrosAtivos = Boolean(tipo || referencias.length || periodo || busca)
+  const rowSelection = useMemo<RowSelectionState>(() => {
+    const mapa: RowSelectionState = {}
+    selecionadas.forEach(h => { mapa[h] = true })
+    return mapa
+  }, [selecionadas])
+  const sortingTabela = useMemo<SortingState>(() => [{ id: 'divulgado', desc: !ordemAsc }], [ordemAsc])
+
+  function aplicarViewSalva(view: ViewSalva) {
+    const f = view.estado.filtros ?? {}
+    filtrar(() => setFiltros(atual => ({
+      ...atual,
+      status: f.status ?? 'nao_tratada',
+      tipo: f.tipo ?? '',
+      referencia: f.referencia ?? '',
+      periodo: f.periodo ?? '',
+      desde: f.desde ?? '',
+      ate: f.ate ?? '',
+      busca: f.busca ?? '',
+      ordem: f.ordem ?? '',
+      prio: f.prio ?? '',
+      view: view.id,
+      pagina: '1',
+    })))
+  }
 
   function filtrar(acao: () => void) {
     if (ocupada) return
@@ -299,8 +334,13 @@ export default function PainelPublicacoes({ Captura, abas }: { Captura: Componen
         document.querySelector(`[data-publicacao="${novo.hash}"]`)?.scrollIntoView({ block: 'nearest' })
       }
       const tecla = e.key.toLowerCase()
-      if (tecla === 'j' || e.key === 'ArrowDown' && indice >= 0) { e.preventDefault(); mover(indice < 0 ? 0 : 1); return }
-      if (tecla === 'k' || e.key === 'ArrowUp' && indice >= 0) { e.preventDefault(); mover(indice < 0 ? 0 : -1); return }
+      if (tecla === 'j' || e.key === 'ArrowDown') { e.preventDefault(); mover(indice < 0 ? 0 : 1); return }
+      if (tecla === 'k' || e.key === 'ArrowUp') { e.preventDefault(); mover(indice < 0 ? 0 : -1); return }
+      if (e.key === 'Escape') {
+        if (selecionadas.size > 0) { setSelecionadas(new Set()); setTodasFiltro(false) }
+        else if (foco) setFoco(null)
+        return
+      }
       const atual = indice >= 0 ? publicacoes[indice] : null
       if (!atual) return
       const acoes: Record<string, () => void> = {
@@ -309,9 +349,10 @@ export default function PainelPublicacoes({ Captura, abas }: { Captura: Componen
         u: () => { if (atual.status !== 'nao_tratada') void mudarStatus([atual.hash], 'nao_tratada') },
         a: () => { if (atual.caso_id) abrirAcao('atividade', atual) },
         v: () => { if (atual.caso_id || numeroPublicacao(atual).length === 20) abrirAcao('processo', atual) },
-        o: () => alternarExpandida(atual.hash),
-        enter: () => alternarExpandida(atual.hash),
+        o: () => setFoco(f => (f === atual.hash ? null : atual.hash)),
+        enter: () => setFoco(atual.hash),
         x: () => alternar(atual.hash),
+        ' ': () => alternar(atual.hash),
       }
       const acao = acoes[tecla]
       if (acao) { e.preventDefault(); acao() }
@@ -411,6 +452,153 @@ export default function PainelPublicacoes({ Captura, abas }: { Captura: Componen
   const paraCliente = (p: PublicacaoOab) => p.destino?.tipo === 'cliente'
   const seloStatus = (p: PublicacaoOab) => <Badge color={COR_STATUS[p.status]} variant="soft" radius="full">{ROTULO_STATUS[p.status]}</Badge>
 
+  const indiceFoco = foco ? publicacoes.findIndex(p => p.hash === foco) : -1
+  const pubAtiva = indiceFoco >= 0 ? publicacoes[indiceFoco] : null
+
+  const viewsPadrao: ViewPadrao[] = ATALHOS.map(a => {
+    const quantidade = contagem ? (a.valor ? contagem[a.valor] : contagem.nao_tratada + contagem.tratada + contagem.arquivada) : undefined
+    return {
+      id: a.valor || 'todas',
+      rotulo: a.rotulo,
+      contagem: quantidade,
+      alerta: a.valor === 'nao_tratada',
+    }
+  })
+
+  const colunasTabela: ColunaTabela<PublicacaoOab>[] = [
+    {
+      id: 'divulgado',
+      header: 'Divulgado',
+      meta: { className: 'oab-col-data', numerica: true } satisfies ColunaMeta,
+      cell: ({ row }) => (
+        <>
+          <div className="oab-data">{dataDivulgacao(row.original)}</div>
+          <div className="oab-secundario">capturado {dataCapturaCurta(row.original)}</div>
+        </>
+      ),
+    },
+    {
+      id: 'processo',
+      header: 'Processo',
+      enableSorting: false,
+      meta: { className: 'oab-col-processo' } satisfies ColunaMeta,
+      cell: ({ row }) => (
+        <>
+          <div className="oab-numero">{formatarNumeroCNJ(numeroPublicacao(row.original)) || 'Não informado'}</div>
+          <div className="oab-secundario">{orgaoPublicacao(row.original)}</div>
+        </>
+      ),
+    },
+    {
+      id: 'partes',
+      header: 'Partes',
+      enableSorting: false,
+      cell: ({ row }) => (
+        <>
+          {nomePublicacao(row.original)}
+          {row.original.destino && <div className="oab-destino-linha">{seloDestino(row.original)}</div>}
+        </>
+      ),
+    },
+    ...opcionais.map<ColunaTabela<PublicacaoOab>>(c => ({
+      id: `opt_${c.key}`,
+      header: c.header,
+      enableSorting: false,
+      cell: ({ row }) => c.valor(row.original),
+    })),
+    ...(triagemAtiva ? [{
+      id: 'triagem',
+      header: 'Triagem',
+      enableSorting: false,
+      meta: { className: 'oab-col-triagem' } satisfies ColunaMeta,
+      cell: ({ row }) => seloTriagem(row.original),
+    } satisfies ColunaTabela<PublicacaoOab>] : []),
+    {
+      id: 'situacao',
+      header: 'Situação/Tipo',
+      enableSorting: false,
+      meta: { className: 'oab-col-situacao' } satisfies ColunaMeta,
+      cell: ({ row }) => (
+        <>
+          <div className="oab-situacao-selos">{seloStatus(row.original)}{row.original.dados?.tipoComunicacao && seloTipo(row.original)}</div>
+          <div className="oab-vinculo-linha">{vinculo(row.original)}</div>
+        </>
+      ),
+    },
+    {
+      id: 'acoes',
+      header: 'Ações',
+      enableSorting: false,
+      meta: { acoes: true, className: 'oab-col-acoes' } satisfies ColunaMeta,
+      cell: ({ row }) => (
+        <Flex gap="1" justify="end" align="center">
+          {row.original.status !== 'nao_tratada' && acaoPrincipal(row.original)}
+          {menuAcoes(row.original)}
+        </Flex>
+      ),
+    },
+  ]
+
+  function painelLateralPublicacao(p: PublicacaoOab) {
+    const bloqueada = ocupada || lote
+    return (
+      <>
+        <Flex direction="column" gap="2">
+          <Flex align="center" gap="2" wrap="wrap">
+            {seloStatus(p)}
+            {p.dados?.tipoComunicacao && seloTipo(p)}
+            <Text size="1" color="gray" style={{ marginLeft: 'auto' }}>Divulgado {dataDivulgacao(p)}</Text>
+          </Flex>
+          <Text size="3" weight="bold">{nomePublicacao(p)}</Text>
+          <div>
+            <div className="oab-numero">{formatarNumeroCNJ(numeroPublicacao(p)) || 'Número não informado'}</div>
+            <div className="oab-secundario">{orgaoPublicacao(p)}</div>
+          </div>
+          {seloDestino(p)}
+          {triagemAtiva && seloTriagem(p)}
+          <div>{vinculo(p)}</div>
+        </Flex>
+
+        <div className="td-painel-bloco">
+          <Text size="2" weight="bold">Ações de triagem</Text>
+          <Flex gap="2" wrap="wrap">
+            {p.status !== 'tratada' && (
+              <Button size="1" disabled={bloqueada} onClick={() => void mudarStatus([p.hash], 'tratada')}>
+                <Check size={13} aria-hidden="true" /> Marcar tratada (T)
+              </Button>
+            )}
+            {p.caso_id ? (
+              <Button size="1" variant="soft" disabled={bloqueada} onClick={() => abrirAcao('atividade', p)}>
+                Criar atividade (A)
+              </Button>
+            ) : (
+              <Button size="1" variant="soft" disabled={bloqueada || numeroPublicacao(p).length !== 20} onClick={() => abrirAcao('processo', p)}>
+                Vincular / criar processo (V)
+              </Button>
+            )}
+            <Button size="1" variant="soft" color="gray" disabled={bloqueada} onClick={() => setMinuta(p)}>
+              Gerar minuta
+            </Button>
+            {p.status !== 'arquivada' && (
+              <Button size="1" variant="soft" color="gray" disabled={bloqueada} onClick={() => void mudarStatus([p.hash], 'arquivada')}>
+                <Archive size={13} aria-hidden="true" /> Arquivar (E)
+              </Button>
+            )}
+            {p.status !== 'nao_tratada' && (
+              <Button size="1" variant="soft" color="gray" disabled={bloqueada} onClick={() => void mudarStatus([p.hash], 'nao_tratada')}>
+                Reabrir (U)
+              </Button>
+            )}
+          </Flex>
+        </div>
+
+        <div className="td-painel-bloco">
+          {detalhes(p)}
+        </div>
+      </>
+    )
+  }
+
   return (
     <Flex direction="column" gap="5" className="oab-painel">
       <CabecalhoPagina
@@ -418,6 +606,12 @@ export default function PainelPublicacoes({ Captura, abas }: { Captura: Componen
         descricao="Revise as publicações capturadas pelos monitoramentos por OAB."
         abas={abas}
         acoes={<>
+          {!estreita && publicacoes.length > 0 && (
+            <Button variant="soft" color="gray" size="2" onClick={() => setFoco(foco ? null : (publicacoes[0]?.hash ?? null))}>
+              <PanelRight size={14} aria-hidden="true" />
+              {foco ? 'Ocultar leitura' : 'Leitura lateral'}
+            </Button>
+          )}
           <Popover.Root>
             <Popover.Trigger>
               <IconButton variant="ghost" color="gray" size="2" aria-label="Como funciona a captura"><Info size={16} /></IconButton>
@@ -476,27 +670,37 @@ export default function PainelPublicacoes({ Captura, abas }: { Captura: Componen
           <Callout.Text><strong>{paraClientes}</strong> {paraClientes === 1 ? 'publicação é destinada a um cliente' : 'publicações são destinadas a clientes'} do escritório (neste filtro). Confira os prazos.</Callout.Text>
         </Callout.Root>
       )}
-      <div className="oab-atalhos" role="group" aria-label="Filtrar por situação">
-        {ATALHOS.map(a => {
-          const ativo = status === a.valor
-          const quantidade = contagem ? (a.valor ? contagem[a.valor] : contagem.nao_tratada + contagem.tratada + contagem.arquivada) : null
-          return (
-            <Button key={a.valor || 'todas'} size="2" radius="full" variant={ativo ? 'soft' : 'outline'} color={ativo ? undefined : 'gray'}
-              aria-pressed={ativo} disabled={ocupada} onClick={() => filtrar(() => setStatus(a.valor))}>
-              {a.rotulo}
-              {quantidade !== null && (
-                a.valor === 'nao_tratada' && quantidade > 0
-                  ? <Badge color="red" variant="solid" radius="full">{quantidade}</Badge>
-                  : <Text size="1" color="gray">{quantidade}</Text>
-              )}
-            </Button>
-          )
-        })}
-        <Button size="2" radius="full" variant={porPrioridade ? 'soft' : 'outline'} color={porPrioridade ? undefined : 'gray'} aria-pressed={porPrioridade}
-          disabled={ocupada} title="Publicações de clientes primeiro e, depois, as mais urgentes" onClick={() => { setPorPrioridade(v => !v); setPagina(1) }}>
-          Prioridade: clientes primeiro
-        </Button>
-      </div>
+      <Flex direction="column" gap="2">
+        <BarraViews
+          rotuloGrupo="Situação e views salvas de publicações"
+          viewsPadrao={viewsPadrao}
+          viewsSalvas={viewsSalvas}
+          ativaId={filtros.view ? `salva:${filtros.view}` : (status || 'todas')}
+          onSelecionarPadrao={(id) => filtrar(() => { setStatus(id === 'todas' ? '' : id as Status); mudar({ view: '' }) })}
+          onSelecionarSalva={aplicarViewSalva}
+          salvando={salvandoView}
+          onSalvarAtual={async ({ nome, compartilhada }) => {
+            const criada = await criarView({
+              nome,
+              compartilhada,
+              estado: {
+                filtros: { status, tipo, referencia: filtros.referencia, periodo, desde, ate, busca, ordem: filtros.ordem, prio: filtros.prio },
+              },
+            })
+            mudar({ view: criada.id })
+          }}
+          onExcluirSalva={async (v) => {
+            await excluirView(v.id)
+            if (filtros.view === v.id) mudar({ view: '' })
+          }}
+        />
+        <Flex align="center" gap="2">
+          <Button size="2" radius="full" variant={porPrioridade ? 'soft' : 'outline'} color={porPrioridade ? undefined : 'gray'} aria-pressed={porPrioridade}
+            disabled={ocupada} title="Publicações de clientes primeiro e, depois, as mais urgentes" onClick={() => { setPorPrioridade(v => !v); setPagina(1) }}>
+            Prioridade: clientes primeiro
+          </Button>
+        </Flex>
+      </Flex>
 
       <LinhaFiltros ativos={[tipo, referencias.length, periodo].filter(Boolean).length}>
         <div className="form-campo aj-filtros-busca">
@@ -589,34 +793,16 @@ export default function PainelPublicacoes({ Captura, abas }: { Captura: Componen
         )}
       </LinhaFiltros>
 
-      {lote && (
-        <div className="oab-lote" role="region" aria-label="Ações em lote">
-          <Text size="2" weight="bold">
-            {todasFiltro ? `Todas ${total} publicações selecionadas` : `${selecionadas.size} selecionada(s)`}
-          </Text>
-          {todasPagina && !todasFiltro && total > publicacoes.length && (
+      {lote && todasPagina && !todasFiltro && total > publicacoes.length && (
+        <Callout.Root color="blue" size="1">
+          <Callout.Icon><Info size={14} /></Callout.Icon>
+          <Callout.Text>
+            Todas as {publicacoes.length} publicações desta página estão selecionadas.{' '}
             <Button size="1" variant="ghost" disabled={ocupada} onClick={() => setTodasFiltro(true)}>
-              Selecionar todas {total} publicações
+              Selecionar todas {total} publicações deste filtro
             </Button>
-          )}
-          <Button size="1" disabled={ocupada} onClick={() => {
-            void (todasFiltro
-              ? hashesTodasFiltro().then(hashes => mudarStatus(hashes, 'tratada', true))
-              : mudarStatus([...selecionadas], 'tratada', true))
-          }}><Check size={14} /> Marcar como tratadas</Button>
-          <Button size="1" variant="soft" color="gray" disabled={ocupada} onClick={() => {
-            void (todasFiltro
-              ? hashesTodasFiltro().then(hashes => mudarStatus(hashes, 'arquivada', true))
-              : mudarStatus([...selecionadas], 'arquivada', true))
-          }}><Archive size={14} /> Arquivar</Button>
-          <Button size="1" variant="soft" color="gray" disabled={ocupada} onClick={() => void abrirVincularLote()}>
-            <Link2 size={14} /> Vincular processo
-          </Button>
-          <Button size="1" variant="soft" color="gray" disabled={ocupada} onClick={() => void abrirCriarLote()}>
-            <FilePlus size={14} /> Criar processos
-          </Button>
-          <Button size="1" variant="ghost" disabled={operacao} onClick={() => { setSelecionadas(new Set()); setTodasFiltro(false) }}>Cancelar</Button>
-        </div>
+          </Callout.Text>
+        </Callout.Root>
       )}
 
       <section aria-label="Lista de publicações" aria-busy={carregando || operacao}>
@@ -651,86 +837,78 @@ export default function PainelPublicacoes({ Captura, abas }: { Captura: Componen
             })}
           </ul>
         ) : (
-          <TabelaResponsiva principais={['Divulgado ↓', 'Divulgado ↑', 'Processo', 'Partes', ...opcionais.map(c => c.header), ...(triagemAtiva ? ['Triagem'] : []), 'Situação/Tipo']} larguraCompacta={triagemAtiva ? 900 : 780}>
-            <table aria-label="Publicações recebidas" className="oab-tabela">
-              <thead>
-                <tr>
-                  <th className="oab-col-seta" aria-label="Detalhes" />
-                  <th className="tabela-controle">
-                    <Checkbox
-                      aria-label="Selecionar publicações desta página"
-                      checked={todasPagina ? true : algumasPagina ? 'indeterminate' : false}
-                      disabled={ocupada || !publicacoes.length}
-                      onCheckedChange={() => { if (ocupada) return; setSelecionadas(s => { const novo = new Set(s); for (const p of publicacoes) { if (todasPagina) novo.delete(p.hash); else novo.add(p.hash) } return novo }) }}
-                    />
-                  </th>
-                  <th className="oab-col-data" aria-sort={ordemAsc ? 'ascending' : 'descending'}>
-                    <button type="button" className="oab-ordenar" disabled={ocupada} onClick={() => { setOrdemAsc(v => !v); setPagina(1) }}>
-                      Divulgado {ordemAsc ? '↑' : '↓'}
-                    </button>
-                  </th>
-                  <th className="oab-col-processo">Processo</th>
-                  <th>Partes</th>
-                  {opcionais.map(c => <th key={c.key}>{c.header}</th>)}
-                  {triagemAtiva && (
-                    <th className="oab-col-triagem">Triagem</th>
-                  )}
-                  <th className="oab-col-situacao">Situação/Tipo</th>
-                  <th className="tabela-acoes oab-col-acoes">Ações</th>
-                </tr>
-              </thead>
-              <tbody>
-                {publicacoes.map(p => {
-                  const aberta = expandidas.has(p.hash)
-                  return (
-                    <Fragment key={p.hash}>
-                      <tr data-publicacao={p.hash} onClick={() => setFoco(p.hash)}
-                        className={[selecionadas.has(p.hash) ? 'oab-linha-selecionada' : '', foco === p.hash ? 'oab-linha-foco' : '', paraCliente(p) ? 'oab-linha-cliente' : ''].filter(Boolean).join(' ') || undefined}>
-                        <td className="oab-col-seta">
-                          <IconButton variant="ghost" size="1" aria-expanded={aberta} aria-controls={`oab-detalhes-${p.hash}`}
-                            aria-label={`${aberta ? 'Recolher' : 'Expandir'} publicação ${formatarNumeroCNJ(numeroPublicacao(p))}`}
-                            onClick={() => alternarExpandida(p.hash)}>
-                            {aberta ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                          </IconButton>
-                        </td>
-                        <td className="tabela-controle">
-                          <Checkbox aria-label={`Selecionar publicação ${formatarNumeroCNJ(numeroPublicacao(p))}`} checked={selecionadas.has(p.hash)} disabled={ocupada} onCheckedChange={() => alternar(p.hash)} />
-                        </td>
-                        <td>
-                          <div className="oab-data">{dataDivulgacao(p)}</div>
-                          <div className="oab-secundario">capturado {dataCapturaCurta(p)}</div>
-                        </td>
-                        <td>
-                          <div className="oab-numero">{formatarNumeroCNJ(numeroPublicacao(p)) || 'Não informado'}</div>
-                          <div className="oab-secundario">{orgaoPublicacao(p)}</div>
-                        </td>
-                        <td>{nomePublicacao(p)}{p.destino && <div className="oab-destino-linha">{seloDestino(p)}</div>}</td>
-                        {opcionais.map(c => <td key={c.key}>{c.valor(p)}</td>)}
-                        {triagemAtiva && <td>{seloTriagem(p)}</td>}
-                        <td>
-                          <div className="oab-situacao-selos">{seloStatus(p)}{p.dados?.tipoComunicacao && seloTipo(p)}</div>
-                          <div className="oab-vinculo-linha">{vinculo(p)}</div>
-                        </td>
-                        <td className="tabela-acoes">
-                          <Flex gap="1" justify="end" align="center">
-                            {p.status !== 'nao_tratada' && acaoPrincipal(p)}
-                            {menuAcoes(p)}
-                          </Flex>
-                        </td>
-                      </tr>
-                      {aberta && (
-                        <tr id={`oab-detalhes-${p.hash}`}>
-                          <td colSpan={7 + opcionais.length + (triagemAtiva ? 1 : 0)} className="oab-detalhes-celula">{detalhes(p)}</td>
-                        </tr>
-                      )}
-                    </Fragment>
-                  )
-                })}
-              </tbody>
-            </table>
-          </TabelaResponsiva>
+          <SplitViewTabela
+            chave="publicacoes-oab"
+            aberto={Boolean(pubAtiva)}
+            onFechar={() => setFoco(null)}
+            posicao={indiceFoco >= 0 ? indiceFoco + 1 : undefined}
+            total={publicacoes.length}
+            onAnterior={() => { if (indiceFoco > 0) setFoco(publicacoes[indiceFoco - 1].hash) }}
+            onProximo={() => { if (indiceFoco >= 0 && indiceFoco < publicacoes.length - 1) setFoco(publicacoes[indiceFoco + 1].hash) }}
+            onAbrirCompleto={pubAtiva?.caso_id ? () => irPara('casos', { id: pubAtiva.caso_id }) : undefined}
+            rotuloAbrirCompleto="Abrir processo"
+            tituloPainel="Leitura e triagem da publicação"
+            larguraInicial={440}
+            painel={pubAtiva ? painelLateralPublicacao(pubAtiva) : null}
+          >
+            <TabelaDados
+              dados={publicacoes}
+              colunas={colunasTabela}
+              getRowId={p => p.hash}
+              ariaLabel="Publicações recebidas"
+              className="oab-tabela"
+              sorting={sortingTabela}
+              ordenacaoManual
+              onSortingChange={() => { setOrdemAsc(v => !v); setPagina(1) }}
+              rowSelection={rowSelection}
+              onRowSelectionChange={atualizador => {
+                if (ocupada) return
+                const novo = typeof atualizador === 'function' ? atualizador(rowSelection) : atualizador
+                const conjunto = new Set(Object.keys(novo).filter(k => novo[k]))
+                setSelecionadas(conjunto)
+                if (conjunto.size === 0) setTodasFiltro(false)
+              }}
+              habilitarSelecao
+              selecaoDesabilitada={ocupada}
+              activeRowId={foco}
+              onRowClick={(_, hash) => setFoco(hash)}
+              atalhosTeclado={false}
+              rowClassName={p => paraCliente(p) ? 'oab-linha-cliente' : undefined}
+              atalhosExtras={[
+                { tecla: 't', rotulo: 'tratada', executar: () => {} },
+                { tecla: 'e', rotulo: 'arquivar', executar: () => {} },
+                { tecla: 'a', rotulo: 'atividade', executar: () => {} },
+              ]}
+            />
+          </SplitViewTabela>
         )}
       </section>
+
+      <BarraLoteFlutuante
+        quantidade={todasFiltro ? total : selecionadas.size}
+        rotuloSingular="publicação selecionada"
+        rotuloPlural="publicações selecionadas"
+        textoPersonalizado={todasFiltro ? `todas as ${total} publicações selecionadas` : undefined}
+        ocupado={ocupada}
+        onLimpar={() => { setSelecionadas(new Set()); setTodasFiltro(false) }}
+      >
+        <Button size="1" disabled={ocupada} onClick={() => {
+          void (todasFiltro
+            ? hashesTodasFiltro().then(hashes => mudarStatus(hashes, 'tratada', true))
+            : mudarStatus([...selecionadas], 'tratada', true))
+        }}><Check size={14} /> Marcar como tratadas</Button>
+        <Button size="1" variant="soft" color="gray" disabled={ocupada} onClick={() => {
+          void (todasFiltro
+            ? hashesTodasFiltro().then(hashes => mudarStatus(hashes, 'arquivada', true))
+            : mudarStatus([...selecionadas], 'arquivada', true))
+        }}><Archive size={14} /> Arquivar</Button>
+        <Button size="1" variant="soft" color="gray" disabled={ocupada} onClick={() => void abrirVincularLote()}>
+          <Link2 size={14} /> Vincular processo
+        </Button>
+        <Button size="1" variant="soft" color="gray" disabled={ocupada} onClick={() => void abrirCriarLote()}>
+          <FilePlus size={14} /> Criar processos
+        </Button>
+      </BarraLoteFlutuante>
 
       {erro && (
         <Callout.Root color="red" size="1" role="alert">

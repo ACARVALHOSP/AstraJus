@@ -1,21 +1,21 @@
 import LinhaFiltros from '../LinhaFiltros'
 import CabecalhoPagina from '../CabecalhoPagina'
 import Paginacao, { paginaPara, POR_PAGINA } from '../Paginacao'
-import { ariaSort, BotaoOrdenar, EscolherColunas, ordenarLista, useColunas, useOrdenacao } from '../OrdenacaoColunas'
+import { ordenarLista } from '../OrdenacaoColunas'
 import { useAvisos } from '../Avisos'
 import CampoData from '../CampoData'
 import Carregamento from '../Carregamento'
 import BuscaProcesso from '../BuscaProcesso'
-import TabelaResponsiva from '../TabelaResponsiva'
 import AcoesTabela from '../AcoesTabela'
-import { Fragment, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import type { ColumnVisibilityState, RowSelectionState, SortingState } from '@tanstack/react-table'
 import { useQuery } from '@tanstack/react-query'
 import { useCasos, useNomePessoa, useResponsaveis } from '../api/consultas'
 import { SeloContraprova } from './atividades/contraprova'
 import { gerarDossie } from './atividades/dossie'
 import { useContraprovas } from './atividades/useContraprovas'
 import { Badge, Button, Callout, Checkbox, Dialog, Flex, Select, Text, TextField } from '@radix-ui/themes'
-import { AlertTriangle, CalendarCheck, Info } from 'lucide-react'
+import { AlertTriangle, CalendarCheck, Info, PanelRight } from 'lucide-react'
 import { useCliente } from '../api/ClienteContext'
 import { useNavegacao } from '../api/NavegacaoContext'
 import { useFiltrosUrl } from '../api/useFiltrosUrl'
@@ -23,12 +23,35 @@ import { ErroMCP } from '../api/mcpClient'
 import { buscarJson, enviarJson } from '../api/rest'
 import { formatarNomeExibicao, formatarNumeroCNJ } from '../utils/formatadores'
 import { useEstreita } from '../utils/useEstreita'
+import {
+  BarraLoteFlutuante,
+  BarraViews,
+  lerColunasOcultas,
+  lerOrdenacao,
+  SeletorColunasTabela,
+  serializarColunasOcultas,
+  serializarOrdenacao,
+  SplitViewTabela,
+  TabelaDados,
+  useViewsSalvas,
+  type ColunaMeta,
+  type ColunaTabela,
+  type ViewPadrao,
+  type ViewSalva,
+} from '../tabela'
 import AtividadeModal from './casos/AtividadeModal'
 import type { Atividade as AtividadeCaso } from './casos/AtividadesCaso'
 import './atividades/atividades.scss'
 import {
   COR_STATUS, COR_TIPO, dataCurta, grupoDe, isoLocal, ORDEM_GRUPOS, quandoRelativo, ROTULO_STATUS, ROTULO_TIPO, TITULO_GRUPO, type Atalho, type Grupo,
 } from './atividades/dados'
+
+const ORDEM_PADRAO_ATIV: SortingState = [{ id: 'quando', desc: false }]
+const COLUNAS_OPCIONAIS_ATIV = [
+  { id: 'processo', rotulo: 'Processo' },
+  { id: 'responsavel', rotulo: 'Responsável' },
+  { id: 'situacao', rotulo: 'Situação' },
+]
 
 type CasoResumo = { id: string; titulo?: string | null; responsavel?: string | null; processos?: string[] }
 type Atividade = {
@@ -49,7 +72,7 @@ export default function Atividades() {
   const [hoje, setHoje] = useState(() => isoLocal(new Date()))
   // Filtros na URL ("#/atividades?atalho=atrasadas&responsavel=ana"): recarregar ou compartilhar mantém a lista.
   const [filtros, setFiltros] = useFiltrosUrl('atividades',
-    { situacao: 'abertas', atalho: '', tipo: '', responsavel: '', rp: '', busca: '' },
+    { situacao: 'abertas', atalho: '', tipo: '', responsavel: '', rp: '', busca: '', ordem: serializarOrdenacao(ORDEM_PADRAO_ATIV), colunas: '', view: '' },
     {
       normalizar: f => ({
         ...f,
@@ -57,6 +80,12 @@ export default function Atividades() {
         atalho: ['atrasadas', 'hoje', 'semana', 'sem_data'].includes(f.atalho) ? f.atalho : '',
       }),
     })
+  const { views: viewsSalvas, criarView, criando: salvandoView, excluirView } = useViewsSalvas('atividades')
+  const [ativaChave, setAtivaChave] = useState<string | null>(null)
+  const sorting = useMemo(() => lerOrdenacao(filtros.ordem, ORDEM_PADRAO_ATIV), [filtros.ordem])
+  const columnVisibility = useMemo<ColumnVisibilityState>(() => lerColunasOcultas(filtros.colunas, []), [filtros.colunas])
+  const setSorting = (nova: SortingState) => setFiltros(f => ({ ...f, ordem: serializarOrdenacao(nova.length ? nova : ORDEM_PADRAO_ATIV) }))
+  const setColumnVisibility = (nova: ColumnVisibilityState) => setFiltros(f => ({ ...f, colunas: serializarColunasOcultas(nova) }))
   const situacao = filtros.situacao as 'abertas' | 'concluidas', atalho = filtros.atalho as Atalho
   const tipo = filtros.tipo, responsavel = filtros.responsavel, responsavelProcesso = filtros.rp, busca = filtros.busca
   const mudar = (parcial: Partial<typeof filtros>) => setFiltros(f => ({ ...f, ...parcial }))
@@ -123,11 +152,10 @@ export default function Atividades() {
     return c
   }, [atividades, hoje])
   // Padrão: por data, agrupado (Atrasadas, Hoje…). Ordenar por outra coluna mostra a lista corrida.
-  const { ordem, alternar: alternarOrdem } = useOrdenacao('atividades', { campo: 'quando', direcao: 'asc' })
-  const colunas = useColunas('atividades', [{ chave: 'processo', rotulo: 'Processo' }, { chave: 'responsavel', rotulo: 'Responsável' }, { chave: 'situacao', rotulo: 'Situação' }])
-  const porData = ordem.campo === 'quando' && ordem.direcao === 'asc'
+  const ordemAtual = { campo: sorting[0]?.id ?? 'quando', direcao: (sorting[0]?.desc ? 'desc' : 'asc') as 'asc' | 'desc' }
+  const porData = ordemAtual.campo === 'quando' && ordemAtual.direcao === 'asc'
   const filtradasAtalho = situacao === 'concluidas' || !atalho ? atividades : atividades.filter(a => grupoDe(a, hoje) === atalho)
-  const visiveis = porData ? filtradasAtalho : ordenarLista(filtradasAtalho, ordem, {
+  const visiveis = porData ? filtradasAtalho : ordenarLista(filtradasAtalho, ordemAtual, {
     quando: a => a.data ? `${a.data}${a.hora ?? ''}` : null,
     atividade: a => a.titulo,
     processo: a => a.caso?.titulo ?? '',
@@ -136,7 +164,7 @@ export default function Atividades() {
   })
   // 20 por página; volta para a 1ª página quando os filtros mudam. Os grupos (Atrasadas, Hoje…)
   // são montados com os itens da página, que já vêm em ordem de data.
-  const chavePagina = [situacao, atalho, tipo, responsavel, responsavelProcesso, busca, ordem.campo, ordem.direcao].join('|')
+  const chavePagina = [situacao, atalho, tipo, responsavel, responsavelProcesso, busca, ordemAtual.campo, ordemAtual.direcao].join('|')
   const [estadoPagina, setEstadoPagina] = useState({ chave: chavePagina, pagina: 1 })
   const pagina = paginaPara(estadoPagina, chavePagina)
   const naPagina = useMemo(() => visiveis.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA), [visiveis, pagina])
@@ -148,7 +176,31 @@ export default function Atividades() {
   const filtrosAtivos = Boolean(tipo || responsavel || responsavelProcesso || busca)
   const lote = selecionadas.size > 0
   const ocupado = carregando || consulta.isFetching || operando
-  const todasVisiveis = naPagina.length > 0 && naPagina.every(a => selecionadas.has(chave(a)))
+  const rowSelection = useMemo<RowSelectionState>(() => {
+    const m: RowSelectionState = {}
+    selecionadas.forEach(k => { m[k] = true })
+    return m
+  }, [selecionadas])
+  const linhasOrdenadas = useMemo(() => grupos.flatMap(g => g.itens), [grupos])
+  const indiceAtivo = ativaChave ? linhasOrdenadas.findIndex(a => chave(a) === ativaChave) : -1
+  const atividadeAtiva = indiceAtivo >= 0 ? linhasOrdenadas[indiceAtivo] : null
+
+  function aplicarViewSalva(view: ViewSalva) {
+    const f = view.estado.filtros ?? {}
+    setFiltros(atual => ({
+      ...atual,
+      situacao: f.situacao === 'concluidas' ? 'concluidas' : 'abertas',
+      atalho: f.atalho ?? '',
+      tipo: f.tipo ?? '',
+      responsavel: f.responsavel ?? '',
+      rp: f.rp ?? '',
+      busca: f.busca ?? '',
+      ordem: view.estado.sorting ? serializarOrdenacao(view.estado.sorting) : atual.ordem,
+      colunas: view.estado.columnVisibility ? serializarColunasOcultas(view.estado.columnVisibility) : atual.colunas,
+      view: view.id,
+    }))
+    setSelecionadas(new Set())
+  }
 
   function alternar(a: Atividade) {
     setSelecionadas(s => { const n = new Set(s); const k = chave(a); if (n.has(k)) n.delete(k); else n.add(k); return n })
@@ -215,13 +267,125 @@ export default function Atividades() {
   const processoNumero = (a: Atividade) => formatarNumeroCNJ(a.caso.processos?.[0] ?? '')
   const tituloProcesso = (a: Atividade) => formatarNomeExibicao(a.caso.titulo) || 'Processo sem título'
 
-  const atalhos: Array<{ valor: Atalho; rotulo: string; qtd: number; alerta?: boolean }> = [
-    { valor: 'atrasadas', rotulo: 'Atrasadas', qtd: contagem.atrasadas, alerta: true },
-    { valor: 'hoje', rotulo: 'Hoje', qtd: contagem.hoje },
-    { valor: 'semana', rotulo: 'Próximos 7 dias', qtd: contagem.semana },
-    { valor: 'sem_data', rotulo: 'Sem data', qtd: contagem.sem_data },
-    { valor: '', rotulo: 'Todas abertas', qtd: situacao === 'abertas' ? atividades.length : 0 },
+  const viewsPadrao: ViewPadrao[] = [
+    { id: 'atrasadas', rotulo: 'Atrasadas', contagem: situacao === 'abertas' ? contagem.atrasadas : undefined, alerta: true },
+    { id: 'hoje', rotulo: 'Hoje', contagem: situacao === 'abertas' ? contagem.hoje : undefined },
+    { id: 'semana', rotulo: 'Próximos 7 dias', contagem: situacao === 'abertas' ? contagem.semana : undefined },
+    { id: 'sem_data', rotulo: 'Sem data', contagem: situacao === 'abertas' ? contagem.sem_data : undefined },
+    { id: 'todas', rotulo: 'Todas abertas', contagem: situacao === 'abertas' ? atividades.length : undefined },
+    { id: 'concluidas', rotulo: 'Concluídas', icone: <CalendarCheck size={14} aria-hidden="true" /> },
   ]
+
+  const colunasTabela: ColunaTabela<Atividade>[] = [
+    {
+      id: 'quando',
+      header: 'Quando',
+      enableHiding: false,
+      meta: { className: 'atividades-col-quando', numerica: true } satisfies ColunaMeta,
+      cell: ({ row }) => (
+        <>
+          <div className="atividades-data">{dataCurta(row.original.data)}</div>
+          <div className={atrasada(row.original) ? 'atividades-relativo atividades-alerta' : 'atividades-relativo'}>{quandoRelativo(row.original, hoje)}</div>
+        </>
+      ),
+    },
+    {
+      id: 'atividade',
+      header: 'Atividade',
+      enableHiding: false,
+      cell: ({ row }) => (
+        <>
+          <div className="atividades-titulo">{formatarNomeExibicao(row.original.titulo)}</div>
+          <Flex gap="2" align="center" mt="1" wrap="wrap">
+            {seloTipo(row.original)}
+            {Boolean(row.original.agenda) && <Text size="1" color="gray">na agenda Google</Text>}
+          </Flex>
+        </>
+      ),
+    },
+    {
+      id: 'processo',
+      header: 'Processo',
+      meta: { className: 'atividades-col-processo' } satisfies ColunaMeta,
+      cell: ({ row }) => (
+        <>
+          <button type="button" className="atividades-link" title={tituloProcesso(row.original)} onClick={() => abrirProcesso(row.original)}>{tituloProcesso(row.original)}</button>
+          {processoNumero(row.original) && <div className="atividades-secundario">{processoNumero(row.original)}</div>}
+        </>
+      ),
+    },
+    {
+      id: 'responsavel',
+      header: 'Responsável',
+      meta: { className: 'atividades-col-resp' } satisfies ColunaMeta,
+      cell: ({ row }) => <span>{row.original.responsavel ? nomePessoa(row.original.responsavel) : <Text color="gray">Sem responsável</Text>}</span>,
+    },
+    {
+      id: 'situacao',
+      header: 'Situação',
+      meta: { className: 'atividades-col-situacao' } satisfies ColunaMeta,
+      cell: ({ row }) => seloStatus(row.original),
+    },
+    {
+      id: 'acoes',
+      header: 'Ações',
+      enableSorting: false,
+      enableHiding: false,
+      meta: { acoes: true, className: 'atividades-col-acoes' } satisfies ColunaMeta,
+      cell: ({ row }) => <Flex gap="1" justify="end" align="center">{acaoPrincipal(row.original)}{menu(row.original)}</Flex>,
+    },
+  ]
+
+  function painelLateralAtividade(a: Atividade) {
+    return (
+      <>
+        <Flex direction="column" gap="2">
+          <Flex align="center" gap="2" wrap="wrap">
+            {seloTipo(a)}
+            {seloStatus(a)}
+          </Flex>
+          <Text size="3" weight="bold">{formatarNomeExibicao(a.titulo)}</Text>
+          <div className={atrasada(a) ? 'atividades-alerta' : undefined}>
+            <Text size="2" weight="medium">{dataCurta(a.data)}{a.hora ? ` · ${a.hora.slice(0, 5)}` : ''} · {quandoRelativo(a, hoje)}</Text>
+          </div>
+        </Flex>
+
+        <div className="td-painel-bloco">
+          <div className="td-painel-grade">
+            <div>
+              <div className="td-painel-rotulo">Processo</div>
+              <button type="button" className="atividades-link" onClick={() => abrirProcesso(a)}>{tituloProcesso(a)}</button>
+              {processoNumero(a) && <div className="atividades-secundario">{processoNumero(a)}</div>}
+            </div>
+            <div>
+              <div className="td-painel-rotulo">Responsável</div>
+              <Text size="2" weight="medium">{a.responsavel ? nomePessoa(a.responsavel) : 'Sem responsável'}</Text>
+            </div>
+          </div>
+        </div>
+
+        {a.observacoes && (
+          <div className="td-painel-bloco">
+            <Text size="2" weight="bold">Observações</Text>
+            <Text size="2" color="gray" style={{ whiteSpace: 'pre-wrap' }}>{a.observacoes}</Text>
+          </div>
+        )}
+
+        <div className="td-painel-bloco">
+          <Text size="2" weight="bold">Ações rápidas</Text>
+          <Flex gap="2" wrap="wrap">
+            {acaoPrincipal(a)}
+            <Button size="1" variant="soft" color="gray" disabled={ocupado || lote} onClick={() => editar(a)}>Editar atividade</Button>
+            {a.tipo === 'prazo' && (
+              <Button size="1" variant="soft" color="gray" disabled={ocupado || lote} onClick={() => { void gerarDossie(cliente, a.id, avisar) }}>
+                Gerar dossiê do prazo
+              </Button>
+            )}
+          </Flex>
+        </div>
+      </>
+    )
+  }
 
   return (
     <Flex direction="column" gap="5" className="atividades-tela">
@@ -229,30 +393,46 @@ export default function Atividades() {
         titulo="Atividades"
         descricao="Prazos, audiências e tarefas de todos os processos, em ordem de data. As datas são as cadastradas, sem cálculo de prazo."
         acoes={<>
+          {!estreita && linhasOrdenadas.length > 0 && (
+            <Button variant="soft" color="gray" size="2" onClick={() => setAtivaChave(ativaChave ? null : chave(linhasOrdenadas[0]))}>
+              <PanelRight size={14} aria-hidden="true" />
+              {ativaChave ? 'Ocultar painel' : 'Painel lateral'}
+            </Button>
+          )}
           <Button variant="soft" color="gray" size="2" onClick={carregar} disabled={ocupado}>Atualizar</Button>
           <Button size="2" disabled={!cliente} onClick={abrirNova}>Nova atividade</Button>
         </>}
       />
 
-      <div className="atividades-atalhos" role="group" aria-label="Período">
-        {atalhos.map(a => {
-          const ativo = situacao === 'abertas' && atalho === a.valor
-          return (
-            <Button key={a.valor || 'todas'} size="2" radius="full" variant={ativo ? 'soft' : 'outline'} color={ativo ? undefined : 'gray'}
-              aria-pressed={ativo} disabled={carregando && situacao === 'abertas'}
-              onClick={() => { setSituacao('abertas'); setAtalho(a.valor); setSelecionadas(new Set()) }}>
-              {a.rotulo}
-              {situacao === 'abertas' && (a.alerta && a.qtd > 0
-                ? <Badge color="red" variant="solid" radius="full">{a.qtd}</Badge>
-                : <Text size="1" color="gray">{a.qtd}</Text>)}
-            </Button>
-          )
-        })}
-        <Button size="2" radius="full" variant={situacao === 'concluidas' ? 'soft' : 'outline'} color={situacao === 'concluidas' ? undefined : 'gray'}
-          aria-pressed={situacao === 'concluidas'} onClick={() => { setSituacao('concluidas'); setAtalho(''); setSelecionadas(new Set()) }}>
-          <CalendarCheck size={14} aria-hidden="true" /> Concluídas
-        </Button>
-      </div>
+      <BarraViews
+        rotuloGrupo="Período e views salvas de atividades"
+        viewsPadrao={viewsPadrao}
+        viewsSalvas={viewsSalvas}
+        ativaId={filtros.view ? `salva:${filtros.view}` : (situacao === 'concluidas' ? 'concluidas' : (atalho || 'todas'))}
+        onSelecionarPadrao={(id) => {
+          if (id === 'concluidas') { setSituacao('concluidas'); setAtalho(''); mudar({ view: '' }) }
+          else { setSituacao('abertas'); setAtalho((id === 'todas' ? '' : id) as Atalho); mudar({ view: '' }) }
+          setSelecionadas(new Set())
+        }}
+        onSelecionarSalva={aplicarViewSalva}
+        salvando={salvandoView}
+        onSalvarAtual={async ({ nome, compartilhada }) => {
+          const criada = await criarView({
+            nome,
+            compartilhada,
+            estado: {
+              filtros: { situacao, atalho, tipo, responsavel, rp: responsavelProcesso, busca },
+              sorting,
+              columnVisibility,
+            },
+          })
+          mudar({ view: criada.id })
+        }}
+        onExcluirSalva={async (v) => {
+          await excluirView(v.id)
+          if (filtros.view === v.id) mudar({ view: '' })
+        }}
+      />
 
       <LinhaFiltros ativos={[tipo, responsavel, responsavelProcesso].filter(Boolean).length}>
         <div className="form-campo aj-filtros-busca">
@@ -299,21 +479,9 @@ export default function Atividades() {
         )}
       </LinhaFiltros>
       {!estreita && <Flex justify="end" mt="-3" gap="3" align="center">
-        {!porData && <Button size="2" variant="ghost" color="gray" onClick={() => alternarOrdem('quando')}>Voltar à ordem por data</Button>}
-        <EscolherColunas colunas={colunas} />
+        {!porData && <Button size="2" variant="ghost" color="gray" onClick={() => setSorting(ORDEM_PADRAO_ATIV)}>Voltar à ordem por data</Button>}
+        <SeletorColunasTabela colunas={COLUNAS_OPCIONAIS_ATIV} visibilidade={columnVisibility} onChange={setColumnVisibility} />
       </Flex>}
-
-      {lote && (
-        <div className="atividades-lote" role="region" aria-label="Ações em lote">
-          <Text size="2" weight="bold">{selecionadas.size} selecionada(s)</Text>
-          {situacao === 'abertas'
-            ? <Button size="1" disabled={ocupado} onClick={() => atualizar(selecionadasLista(), { status: 'concluida' }, 'concluídas')}>Concluir</Button>
-            : <Button size="1" disabled={ocupado} onClick={() => atualizar(selecionadasLista(), { status: 'pendente' }, 'reabertas')}>Reabrir</Button>}
-          <Button size="1" variant="soft" color="gray" disabled={ocupado} onClick={() => { setNovoResponsavel(''); setDialogo('reatribuir') }}>Reatribuir</Button>
-          <Button size="1" variant="soft" color="gray" disabled={ocupado} onClick={() => { setNovaData(''); setDialogo('data') }}>Mudar data</Button>
-          <Button size="1" variant="ghost" disabled={operando} onClick={() => setSelecionadas(new Set())}>Cancelar</Button>
-        </div>
-      )}
 
       <section aria-label="Lista de atividades" aria-busy={ocupado}>
         {estreita ? (
@@ -349,72 +517,67 @@ export default function Atividades() {
             ))}
           </div>
         ) : (
-          <TabelaResponsiva principais={['Atividade', 'Processo']}>
-            <table aria-label={situacao === 'concluidas' ? 'Atividades concluídas' : 'Atividades abertas'} className="atividades-tabela">
-              <thead>
-                <tr>
-                  <th className="tabela-controle">
-                    <Checkbox aria-label="Selecionar todas as atividades desta página" disabled={ocupado || !naPagina.length}
-                      checked={todasVisiveis ? true : selecionadas.size ? 'indeterminate' : false}
-                      onCheckedChange={() => setSelecionadas(todasVisiveis ? new Set() : new Set(naPagina.map(chave)))} />
-                  </th>
-                  <th className="atividades-col-quando" aria-sort={ariaSort('quando', ordem)}><BotaoOrdenar campo="quando" ordem={ordem} onOrdenar={alternarOrdem}>Quando</BotaoOrdenar></th>
-                  <th aria-sort={ariaSort('atividade', ordem)}><BotaoOrdenar campo="atividade" ordem={ordem} onOrdenar={alternarOrdem}>Atividade</BotaoOrdenar></th>
-                  {colunas.visivel('processo') && <th className="atividades-col-processo" aria-sort={ariaSort('processo', ordem)}><BotaoOrdenar campo="processo" ordem={ordem} onOrdenar={alternarOrdem}>Processo</BotaoOrdenar></th>}
-                  {colunas.visivel('responsavel') && <th className="atividades-col-resp" aria-sort={ariaSort('responsavel', ordem)}><BotaoOrdenar campo="responsavel" ordem={ordem} onOrdenar={alternarOrdem}>Responsável</BotaoOrdenar></th>}
-                  {colunas.visivel('situacao') && <th className="atividades-col-situacao" aria-sort={ariaSort('situacao', ordem)}><BotaoOrdenar campo="situacao" ordem={ordem} onOrdenar={alternarOrdem}>Situação</BotaoOrdenar></th>}
-                  <th className="tabela-acoes atividades-col-acoes">Ações</th>
-                </tr>
-              </thead>
-              <tbody>
-                {grupos.map(({ grupo, itens }) => (
-                  <Fragment key={grupo ?? 'todas'}>
-                    {grupo && (
-                      <tr className="atividades-grupo">
-                        <td colSpan={4 + ['processo', 'responsavel', 'situacao'].filter(colunas.visivel).length}>
-                          <span className={grupo === 'atrasadas' ? 'atividades-alerta' : undefined}>{TITULO_GRUPO[grupo]}</span>
-                          <span className="atividades-grupo-qtd">{itens.length}</span>
-                        </td>
-                      </tr>
-                    )}
-                    {itens.map(a => (
-                      <tr key={chave(a)} className={selecionadas.has(chave(a)) ? 'atividades-selecionada' : undefined}>
-                        <td className="tabela-controle">
-                          <Checkbox aria-label={`Selecionar ${a.titulo}`} checked={selecionadas.has(chave(a))} disabled={ocupado} onCheckedChange={() => alternar(a)} />
-                        </td>
-                        <td>
-                          <div className="atividades-data">{dataCurta(a.data)}</div>
-                          <div className={atrasada(a) ? 'atividades-relativo atividades-alerta' : 'atividades-relativo'}>{quandoRelativo(a, hoje)}</div>
-                        </td>
-                        <td>
-                          <div className="atividades-titulo">{formatarNomeExibicao(a.titulo)}</div>
-                          <Flex gap="2" align="center" mt="1" wrap="wrap">
-                            {seloTipo(a)}
-                            {Boolean(a.agenda) && <Text size="1" color="gray">na agenda Google</Text>}
-                          </Flex>
-                        </td>
-                        {colunas.visivel('processo') && <td>
-                          <button type="button" className="atividades-link" title={tituloProcesso(a)} onClick={() => abrirProcesso(a)}>{tituloProcesso(a)}</button>
-                          {processoNumero(a) && <div className="atividades-secundario">{processoNumero(a)}</div>}
-                        </td>}
-                        {colunas.visivel('responsavel') && <td>
-                          <span>
-                            {a.responsavel ? nomePessoa(a.responsavel) : <Text color="gray">Sem responsável</Text>}
-                          </span>
-                        </td>}
-                        {colunas.visivel('situacao') && <td>{seloStatus(a)}</td>}
-                        <td className="tabela-acoes">
-                          <Flex gap="1" justify="end" align="center">{acaoPrincipal(a)}{menu(a)}</Flex>
-                        </td>
-                      </tr>
-                    ))}
-                  </Fragment>
-                ))}
-              </tbody>
-            </table>
-          </TabelaResponsiva>
+          <SplitViewTabela
+            chave="atividades"
+            aberto={Boolean(atividadeAtiva)}
+            onFechar={() => setAtivaChave(null)}
+            posicao={indiceAtivo >= 0 ? indiceAtivo + 1 : undefined}
+            total={linhasOrdenadas.length}
+            onAnterior={() => { if (indiceAtivo > 0) setAtivaChave(chave(linhasOrdenadas[indiceAtivo - 1])) }}
+            onProximo={() => { if (indiceAtivo >= 0 && indiceAtivo < linhasOrdenadas.length - 1) setAtivaChave(chave(linhasOrdenadas[indiceAtivo + 1])) }}
+            onAbrirCompleto={atividadeAtiva ? () => abrirProcesso(atividadeAtiva) : undefined}
+            rotuloAbrirCompleto="Abrir processo"
+            tituloPainel="Resumo da atividade"
+            painel={atividadeAtiva ? painelLateralAtividade(atividadeAtiva) : null}
+          >
+            <TabelaDados
+              dados={linhasOrdenadas}
+              colunas={colunasTabela}
+              getRowId={chave}
+              ariaLabel={situacao === 'concluidas' ? 'Atividades concluídas' : 'Atividades abertas'}
+              className="atividades-tabela"
+              sorting={sorting}
+              ordenacaoManual
+              onSortingChange={atualizador => setSorting(typeof atualizador === 'function' ? atualizador(sorting) : atualizador)}
+              columnVisibility={columnVisibility}
+              onColumnVisibilityChange={atualizador => setColumnVisibility(typeof atualizador === 'function' ? atualizador(columnVisibility) : atualizador)}
+              rowSelection={rowSelection}
+              onRowSelectionChange={atualizador => {
+                if (ocupado) return
+                const novo = typeof atualizador === 'function' ? atualizador(rowSelection) : atualizador
+                setSelecionadas(new Set(Object.keys(novo).filter(k => novo[k])))
+              }}
+              habilitarSelecao
+              selecaoDesabilitada={ocupado}
+              activeRowId={ativaChave}
+              onRowClick={(_, id) => setAtivaChave(id)}
+              onLimparSelecao={() => setSelecionadas(new Set())}
+              onFecharPainel={() => setAtivaChave(null)}
+              grupoDe={situacao === 'concluidas' || !porData ? undefined : (a => grupoDe(a, hoje))}
+              renderCabecalhoGrupo={(grupo, qtd) => (
+                <>
+                  <span className={grupo === 'atrasadas' ? 'atividades-alerta' : undefined}>{TITULO_GRUPO[grupo as Grupo]}</span>
+                  <span className="atividades-grupo-qtd">{qtd}</span>
+                </>
+              )}
+            />
+          </SplitViewTabela>
         )}
       </section>
+
+      <BarraLoteFlutuante
+        quantidade={selecionadas.size}
+        rotuloSingular="atividade selecionada"
+        rotuloPlural="atividades selecionadas"
+        ocupado={ocupado}
+        onLimpar={() => setSelecionadas(new Set())}
+      >
+        {situacao === 'abertas'
+          ? <Button size="1" disabled={ocupado} onClick={() => atualizar(selecionadasLista(), { status: 'concluida' }, 'concluídas')}>Concluir</Button>
+          : <Button size="1" disabled={ocupado} onClick={() => atualizar(selecionadasLista(), { status: 'pendente' }, 'reabertas')}>Reabrir</Button>}
+        <Button size="1" variant="soft" color="gray" disabled={ocupado} onClick={() => { setNovoResponsavel(''); setDialogo('reatribuir') }}>Reatribuir</Button>
+        <Button size="1" variant="soft" color="gray" disabled={ocupado} onClick={() => { setNovaData(''); setDialogo('data') }}>Mudar data</Button>
+      </BarraLoteFlutuante>
 
       {erro && <Callout.Root color="red" size="1" role="alert"><Callout.Icon><AlertTriangle size={14} /></Callout.Icon><Callout.Text>{erro}</Callout.Text></Callout.Root>}
       {carregando && <Carregamento tipo="tabela" descricao="Carregando atividades…" />}

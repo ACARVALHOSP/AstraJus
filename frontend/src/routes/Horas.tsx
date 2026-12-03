@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
+import type { RowSelectionState, SortingState } from '@tanstack/react-table'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Badge, Button, Callout, Checkbox, Flex, IconButton, Select, Text, TextField } from '@radix-ui/themes'
-import { AlertTriangle, DollarSign, Download, Pencil, Play, Plus, Square, Trash2 } from 'lucide-react'
+import { AlertTriangle, DollarSign, Download, PanelRight, Pencil, Play, Plus, Square, Trash2 } from 'lucide-react'
 import { useAvisos } from '../Avisos'
 import CabecalhoPagina from '../CabecalhoPagina'
 import Carregamento from '../Carregamento'
 import LinhaFiltros from '../LinhaFiltros'
-import TabelaResponsiva from '../TabelaResponsiva'
 import { useCasos, useNomePessoa, useResponsaveis } from '../api/consultas'
 import { useCliente } from '../api/ClienteContext'
 import { useNavegacao } from '../api/NavegacaoContext'
@@ -15,12 +15,28 @@ import { usePerfil } from '../api/PerfilContext'
 import { buscarJson, enviarJson } from '../api/rest'
 import { formatarDataSimples, formatarMoeda, formatarNomeExibicao } from '../utils/formatadores'
 import { baixarCsv } from '../utils/csv'
+import {
+  BarraLoteFlutuante,
+  BarraViews,
+  lerOrdenacao,
+  serializarOrdenacao,
+  SplitViewTabela,
+  TabelaDados,
+  useViewsSalvas,
+  type ColunaMeta,
+  type ColunaTabela,
+  type ViewPadrao,
+  type ViewSalva,
+} from '../tabela'
 import { DialogoFaturar, DialogoIniciarCronometro, DialogoLancarHoras, DialogoTarifas } from './horas/DialogosHoras'
 import {
   formatarDuracao, formatarRelogio, mesDe, motivoNaoFaturar, parametrosDeHoras, podeFaturar, situacaoDasHoras,
   type Horas, type StatusFiltro, type Totais,
 } from './horas/dados'
 import './home/home-radix.css'
+
+const ORDEM_PADRAO_HORAS: SortingState = [{ id: 'data', desc: true }]
+const SEM_HORAS: Horas[] = []
 
 const TODOS = '__todos__'
 const DATA = /^\d{4}-\d{2}-\d{2}$/
@@ -39,7 +55,7 @@ export default function HorasPagina() {
   const administrador = nivel === 'administrador'
 
   const [filtros, setFiltros] = useFiltrosUrl('horas',
-    { ...mesDe(new Date()), usuario: '', casoId: '', status: 'todos' as StatusFiltro },
+    { ...mesDe(new Date()), usuario: '', casoId: '', status: 'todos' as StatusFiltro, ordem: serializarOrdenacao(ORDEM_PADRAO_HORAS), view: '' },
     {
       fixos: ['de', 'ate'],
       // O link pode ter sido montado à mão: data e situação fora do formato voltam ao padrão.
@@ -50,6 +66,10 @@ export default function HorasPagina() {
         status: STATUS.includes(f.status) ? f.status : 'todos',
       }),
     })
+  const { views: viewsSalvas, criarView, criando: salvandoView, excluirView } = useViewsSalvas('horas')
+  const [ativoId, setAtivoId] = useState<string | null>(null)
+  const sorting = useMemo(() => lerOrdenacao(filtros.ordem, ORDEM_PADRAO_HORAS), [filtros.ordem])
+  const setSorting = (nova: SortingState) => setFiltros(f => ({ ...f, ordem: serializarOrdenacao(nova.length ? nova : ORDEM_PADRAO_HORAS) }))
   const [selecionadas, setSelecionadas] = useState<Set<number>>(new Set())
   const [dialogo, setDialogo] = useState<null | 'lancar' | 'cronometro' | 'faturar' | 'tarifas'>(null)
   const [emEdicao, setEmEdicao] = useState<Horas | null>(null)
@@ -75,7 +95,7 @@ export default function HorasPagina() {
   const nomePessoa = useNomePessoa()
 
   const casos = useMemo(() => [...(casosQ.data ?? [])].sort((a, b) => (a.titulo ?? '').localeCompare(b.titulo ?? '', 'pt-BR')), [casosQ.data])
-  const horas = consulta.data?.horas ?? []
+  const horas = consulta.data?.horas ?? SEM_HORAS
   const totais = consulta.data?.totais
   const cronometro = cronometroQ.data ?? null
   const tarifaPropria = eu ? tarifasQ.data?.[eu] ?? null : null
@@ -136,6 +156,182 @@ export default function HorasPagina() {
   const segundos = cronometro ? (agora - Date.parse(cronometro.inicio)) / 1000 : 0
   const filtrosAtivos = (filtros.usuario ? 1 : 0) + (filtros.casoId ? 1 : 0) + (filtros.status !== 'todos' ? 1 : 0)
 
+  const horasOrdenadas = useMemo(() => {
+    const regra = sorting[0] ?? ORDEM_PADRAO_HORAS[0]
+    const fator = regra.desc ? -1 : 1
+    return [...horas].sort((a, b) => {
+      if (regra.id === 'minutos') return (a.minutos - b.minutos) * fator
+      if (regra.id === 'valor') return ((a.valor ?? -1) - (b.valor ?? -1)) * fator
+      if (regra.id === 'processo') return (a.caso_titulo ?? '').localeCompare(b.caso_titulo ?? '', 'pt-BR') * fator
+      if (regra.id === 'situacao') return situacaoDasHoras(a).texto.localeCompare(situacaoDasHoras(b).texto, 'pt-BR') * fator
+      return (a.data ?? '').localeCompare(b.data ?? '') * fator
+    })
+  }, [horas, sorting])
+
+  const rowSelection = useMemo<RowSelectionState>(() => {
+    const m: RowSelectionState = {}
+    selecionadas.forEach(id => { m[String(id)] = true })
+    return m
+  }, [selecionadas])
+
+  const indiceAtivo = ativoId ? horasOrdenadas.findIndex(h => String(h.id) === ativoId) : -1
+  const horaAtiva = indiceAtivo >= 0 ? horasOrdenadas[indiceAtivo] : null
+
+  function aplicarViewSalva(view: ViewSalva) {
+    const f = view.estado.filtros ?? {}
+    setFiltros(atual => ({
+      ...atual,
+      usuario: f.usuario ?? '',
+      casoId: f.casoId ?? '',
+      status: STATUS.includes(f.status as StatusFiltro) ? (f.status as StatusFiltro) : 'todos',
+      ordem: view.estado.sorting ? serializarOrdenacao(view.estado.sorting) : atual.ordem,
+      view: view.id,
+    }))
+    setSelecionadas(new Set())
+  }
+
+  const viewsPadrao: ViewPadrao[] = [
+    { id: 'todos', rotulo: 'Todas' },
+    { id: 'a_faturar', rotulo: 'A faturar' },
+    { id: 'faturadas', rotulo: 'Faturadas' },
+    { id: 'nao_faturaveis', rotulo: 'Não faturáveis' },
+  ]
+
+  const colunasTabela: ColunaTabela<Horas>[] = [
+    {
+      id: '__sel_horas__',
+      enableSorting: false,
+      meta: { controle: true } satisfies ColunaMeta,
+      header: () => (
+        <Checkbox
+          aria-label="Selecionar todas as horas que podem ser faturadas"
+          disabled={!selecionaveis.length}
+          checked={selecionaveis.length > 0 && selecionaveis.every(h => selecionadas.has(h.id)) ? true : selecionadas.size ? 'indeterminate' : false}
+          onCheckedChange={() => setSelecionadas(selecionaveis.every(h => selecionadas.has(h.id)) ? new Set() : new Set(selecionaveis.map(h => h.id)))}
+        />
+      ),
+      cell: ({ row }) => {
+        const h = row.original
+        return (
+          <Checkbox
+            aria-label={`Selecionar ${formatarDuracao(h.minutos)} de ${formatarDataSimples(h.data)}`}
+            disabled={!podeFaturar(h)}
+            checked={selecionadas.has(h.id)}
+            onCheckedChange={() => setSelecionadas(s => { const n = new Set(s); if (n.has(h.id)) n.delete(h.id); else n.add(h.id); return n })}
+          />
+        )
+      },
+    },
+    {
+      id: 'data',
+      header: 'Data',
+      meta: { numerica: true } satisfies ColunaMeta,
+      cell: ({ row }) => (
+        <>
+          <div>{formatarDataSimples(row.original.data)}</div>
+          <Text as="div" size="1" color="gray">{nomePessoa(row.original.usuario)}</Text>
+        </>
+      ),
+    },
+    {
+      id: 'processo',
+      header: 'Processo',
+      cell: ({ row }) => (
+        <>
+          <Button variant="ghost" size="2" onClick={() => irPara('casos', { id: row.original.caso_id })}>{formatarNomeExibicao(row.original.caso_titulo) || '(sem título)'}</Button>
+          {row.original.descricao && <Text as="div" size="1" color="gray">{row.original.descricao}</Text>}
+        </>
+      ),
+    },
+    {
+      id: 'minutos',
+      header: 'Tempo',
+      meta: { numerica: true } satisfies ColunaMeta,
+      cell: ({ row }) => formatarDuracao(row.original.minutos),
+    },
+    {
+      id: 'valor',
+      header: 'Valor',
+      meta: { monetaria: true } satisfies ColunaMeta,
+      cell: ({ row }) => row.original.valor === null ? '—' : formatarMoeda(row.original.valor),
+    },
+    {
+      id: 'situacao',
+      header: 'Situação',
+      cell: ({ row }) => {
+        const sit = situacaoDasHoras(row.original)
+        return <Badge color={sit.cor} variant="soft">{sit.texto}</Badge>
+      },
+    },
+    {
+      id: 'acoes',
+      header: 'Ações',
+      enableSorting: false,
+      meta: { acoes: true } satisfies ColunaMeta,
+      cell: ({ row }) => {
+        const h = row.original
+        const meu = h.usuario === eu || administrador
+        const travada = h.faturado
+        return (
+          <Flex gap="1" justify="end">
+            <IconButton size="1" variant="soft" color="gray" aria-label="Editar horas" disabled={!editavel || travada || !meu} title={travada ? 'Horas faturadas não podem ser alteradas' : undefined} onClick={() => { setEmEdicao(h); setDialogo('lancar') }}><Pencil size={13} /></IconButton>
+            <IconButton size="1" variant="soft" color="red" aria-label="Excluir horas" disabled={!editavel || travada || !meu} title={travada ? 'Horas faturadas não podem ser excluídas' : undefined} onClick={() => void excluir(h)}><Trash2 size={13} /></IconButton>
+          </Flex>
+        )
+      },
+    },
+  ]
+
+  function painelLateralHora(h: Horas) {
+    const sit = situacaoDasHoras(h)
+    const meu = h.usuario === eu || administrador
+    const travada = h.faturado
+    return (
+      <>
+        <Flex direction="column" gap="2">
+          <Flex align="center" gap="2">
+            <Badge color={sit.cor} variant="soft">{sit.texto}</Badge>
+            <Text size="1" color="gray">{formatarDataSimples(h.data)}</Text>
+          </Flex>
+          <Text size="3" weight="bold">{formatarNomeExibicao(h.caso_titulo) || '(sem título)'}</Text>
+          <Text size="2" color="gray">{nomePessoa(h.usuario)}</Text>
+        </Flex>
+
+        <div className="td-painel-bloco">
+          <div className="td-painel-grade">
+            <div>
+              <div className="td-painel-rotulo">Tempo</div>
+              <Text size="2" weight="bold" className="td-tabular">{formatarDuracao(h.minutos)}</Text>
+            </div>
+            <div>
+              <div className="td-painel-rotulo">Valor</div>
+              <Text size="2" weight="bold" className="td-tabular">{h.valor === null ? '—' : formatarMoeda(h.valor)}</Text>
+            </div>
+          </div>
+        </div>
+
+        {h.descricao && (
+          <div className="td-painel-bloco">
+            <Text size="2" weight="bold">Descrição</Text>
+            <Text size="2" color="gray">{h.descricao}</Text>
+          </div>
+        )}
+
+        <div className="td-painel-bloco">
+          <Text size="2" weight="bold">Ações</Text>
+          <Flex gap="2" wrap="wrap">
+            <Button size="1" variant="soft" color="gray" disabled={!editavel || travada || !meu} onClick={() => { setEmEdicao(h); setDialogo('lancar') }}>
+              <Pencil size={13} aria-hidden="true" /> Editar
+            </Button>
+            <Button size="1" variant="soft" color="red" disabled={!editavel || travada || !meu} onClick={() => void excluir(h)}>
+              <Trash2 size={13} aria-hidden="true" /> Excluir
+            </Button>
+          </Flex>
+        </div>
+      </>
+    )
+  }
+
   return (
     <div className="home">
       <CabecalhoPagina
@@ -143,6 +339,12 @@ export default function HorasPagina() {
         descricao="Tempo por processo e cliente. O cronômetro só conta quando você o liga."
         acoes={(
           <Flex gap="2" wrap="wrap">
+            {horasOrdenadas.length > 0 && (
+              <Button size="2" variant="soft" color="gray" onClick={() => setAtivoId(ativoId ? null : String(horasOrdenadas[0].id))}>
+                <PanelRight size={14} aria-hidden="true" />
+                {ativoId ? 'Ocultar painel' : 'Painel lateral'}
+              </Button>
+            )}
             {administrador && <Button size="2" variant="soft" color="gray" disabled={!cliente} onClick={() => setDialogo('tarifas')}><DollarSign size={15} aria-hidden="true" />Valor por hora</Button>}
             <Button size="2" variant="soft" color="gray" disabled={!cliente} onClick={exportar}><Download size={15} aria-hidden="true" />Exportar CSV</Button>
             {!cronometro && <Button size="2" variant="soft" disabled={!cliente || !editavel} onClick={() => setDialogo('cronometro')}><Play size={15} aria-hidden="true" />Iniciar cronômetro</Button>}
@@ -192,6 +394,31 @@ export default function HorasPagina() {
         </Callout.Root>
       )}
 
+      <BarraViews
+        rotuloGrupo="Situação e views salvas de horas"
+        viewsPadrao={viewsPadrao}
+        viewsSalvas={viewsSalvas}
+        ativaId={filtros.view ? `salva:${filtros.view}` : filtros.status}
+        onSelecionarPadrao={(id) => mudarFiltro({ status: id as StatusFiltro, view: '' })}
+        onSelecionarSalva={aplicarViewSalva}
+        salvando={salvandoView}
+        onSalvarAtual={async ({ nome, compartilhada }) => {
+          const criada = await criarView({
+            nome,
+            compartilhada,
+            estado: {
+              filtros: { usuario: filtros.usuario, casoId: filtros.casoId, status: filtros.status },
+              sorting,
+            },
+          })
+          setFiltros(f => ({ ...f, view: criada.id }))
+        }}
+        onExcluirSalva={async (v) => {
+          await excluirView(v.id)
+          if (filtros.view === v.id) setFiltros(f => ({ ...f, view: '' }))
+        }}
+      />
+
       <LinhaFiltros ativos={filtrosAtivos}>
         <Flex direction="column" gap="1"><Text as="label" size="1" color="gray" htmlFor="horas-de">De</Text>
           <TextField.Root id="horas-de" type="date" value={filtros.de} onChange={e => mudarFiltro({ de: e.target.value })} /></Flex>
@@ -217,66 +444,50 @@ export default function HorasPagina() {
           </Select.Root></Flex>
       </LinhaFiltros>
 
-      {escolhidas.length > 0 && (
-        <Flex align="center" gap="3" wrap="wrap" role="status">
-          <Text size="2">{escolhidas.length} {escolhidas.length === 1 ? 'selecionada' : 'selecionadas'} · {formatarDuracao(escolhidas.reduce((s, h) => s + h.minutos, 0))} · {formatarMoeda(valorEscolhido)}</Text>
-          <Button size="2" disabled={Boolean(motivo) || !podeFaturarNoFinanceiro} onClick={() => setDialogo('faturar')}>Faturar selecionadas</Button>
-          {(motivo || !podeFaturarNoFinanceiro) && <Text size="1" color="amber">{!podeFaturarNoFinanceiro ? 'Seu perfil não pode criar lançamentos no Financeiro.' : motivo}</Text>}
-        </Flex>
-      )}
-
       {consulta.isPending && cliente && <Carregamento tipo="tabela" colunas={7} descricao="Carregando horas…" />}
       {consulta.data && horas.length === 0 && <Text as="p" size="2" color="gray" role="status">Nenhuma hora neste período e filtros. Use o cronômetro ou “Lançar horas”.</Text>}
-      {horas.length > 0 && (
-        <TabelaResponsiva principais={['Data', 'Processo', 'Tempo', 'Valor', 'Situação']} larguraCompacta={680}>
-          <table aria-label="Horas lançadas" className="fin-tabela">
-            <thead>
-              <tr>
-                <th className="tabela-controle">
-                  <Checkbox aria-label="Selecionar todas as horas que podem ser faturadas" disabled={!selecionaveis.length}
-                    checked={selecionaveis.length > 0 && selecionaveis.every(h => selecionadas.has(h.id)) ? true : selecionadas.size ? 'indeterminate' : false}
-                    onCheckedChange={() => setSelecionadas(selecionaveis.every(h => selecionadas.has(h.id)) ? new Set() : new Set(selecionaveis.map(h => h.id)))} />
-                </th>
-                <th>Data</th><th>Processo</th><th>Tempo</th><th>Valor</th><th>Situação</th>
-                <th className="tabela-acoes">Ações</th>
-              </tr>
-            </thead>
-            <tbody>
-              {horas.map(h => {
-                const situacao = situacaoDasHoras(h)
-                const meu = h.usuario === eu || administrador
-                const travada = h.faturado
-                return (
-                  <tr key={h.id}>
-                    <td className="tabela-controle">
-                      <Checkbox aria-label={`Selecionar ${formatarDuracao(h.minutos)} de ${formatarDataSimples(h.data)}`} disabled={!podeFaturar(h)}
-                        checked={selecionadas.has(h.id)}
-                        onCheckedChange={() => setSelecionadas(s => { const n = new Set(s); if (n.has(h.id)) n.delete(h.id); else n.add(h.id); return n })} />
-                    </td>
-                    <td>
-                      <div>{formatarDataSimples(h.data)}</div>
-                      <Text as="div" size="1" color="gray">{nomePessoa(h.usuario)}</Text>
-                    </td>
-                    <td>
-                      <Button variant="ghost" size="2" onClick={() => irPara('casos', { id: h.caso_id })}>{formatarNomeExibicao(h.caso_titulo) || '(sem título)'}</Button>
-                      {h.descricao && <Text as="div" size="1" color="gray">{h.descricao}</Text>}
-                    </td>
-                    <td style={{ fontVariantNumeric: 'tabular-nums' }}>{formatarDuracao(h.minutos)}</td>
-                    <td style={{ fontVariantNumeric: 'tabular-nums' }}>{h.valor === null ? '—' : formatarMoeda(h.valor)}</td>
-                    <td><Badge color={situacao.cor} variant="soft">{situacao.texto}</Badge></td>
-                    <td className="tabela-acoes">
-                      <Flex gap="1">
-                        <IconButton size="1" variant="soft" color="gray" aria-label="Editar horas" disabled={!editavel || travada || !meu} title={travada ? 'Horas faturadas não podem ser alteradas' : undefined} onClick={() => { setEmEdicao(h); setDialogo('lancar') }}><Pencil size={13} /></IconButton>
-                        <IconButton size="1" variant="soft" color="red" aria-label="Excluir horas" disabled={!editavel || travada || !meu} title={travada ? 'Horas faturadas não podem ser excluídas' : undefined} onClick={() => void excluir(h)}><Trash2 size={13} /></IconButton>
-                      </Flex>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </TabelaResponsiva>
+      {horasOrdenadas.length > 0 && (
+        <SplitViewTabela
+          chave="horas"
+          aberto={Boolean(horaAtiva)}
+          onFechar={() => setAtivoId(null)}
+          posicao={indiceAtivo >= 0 ? indiceAtivo + 1 : undefined}
+          total={horasOrdenadas.length}
+          onAnterior={() => { if (indiceAtivo > 0) setAtivoId(String(horasOrdenadas[indiceAtivo - 1].id)) }}
+          onProximo={() => { if (indiceAtivo >= 0 && indiceAtivo < horasOrdenadas.length - 1) setAtivoId(String(horasOrdenadas[indiceAtivo + 1].id)) }}
+          onAbrirCompleto={horaAtiva ? () => irPara('casos', { id: horaAtiva.caso_id }) : undefined}
+          rotuloAbrirCompleto="Abrir processo"
+          tituloPainel="Detalhes do lançamento de horas"
+          painel={horaAtiva ? painelLateralHora(horaAtiva) : null}
+        >
+          <TabelaDados
+            dados={horasOrdenadas}
+            colunas={colunasTabela}
+            getRowId={h => String(h.id)}
+            ariaLabel="Horas lançadas"
+            className="fin-tabela"
+            sorting={sorting}
+            ordenacaoManual
+            onSortingChange={atualizador => setSorting(typeof atualizador === 'function' ? atualizador(sorting) : atualizador)}
+            rowSelection={rowSelection}
+            activeRowId={ativoId}
+            onRowClick={(_, id) => setAtivoId(id)}
+            onLimparSelecao={() => setSelecionadas(new Set())}
+            onFecharPainel={() => setAtivoId(null)}
+          />
+        </SplitViewTabela>
       )}
+
+      <BarraLoteFlutuante
+        quantidade={escolhidas.length}
+        rotuloSingular="hora selecionada"
+        rotuloPlural="horas selecionadas"
+        textoPersonalizado={`${escolhidas.length} ${escolhidas.length === 1 ? 'selecionada' : 'selecionadas'} · ${formatarDuracao(escolhidas.reduce((s, h) => s + h.minutos, 0))} · ${formatarMoeda(valorEscolhido)}`}
+        onLimpar={() => setSelecionadas(new Set())}
+      >
+        <Button size="1" disabled={Boolean(motivo) || !podeFaturarNoFinanceiro} onClick={() => setDialogo('faturar')}>Faturar selecionadas</Button>
+        {(motivo || !podeFaturarNoFinanceiro) && <Text size="1" color="amber">{!podeFaturarNoFinanceiro ? 'Seu perfil não pode criar lançamentos no Financeiro.' : motivo}</Text>}
+      </BarraLoteFlutuante>
 
       {dialogo === 'lancar' && <DialogoLancarHoras inicial={emEdicao} casos={casos} tarifaPropria={tarifaPropria} onClose={() => setDialogo(null)}
         onSalvo={() => { setDialogo(null); recarregar(); avisar({ texto: emEdicao ? 'Horas atualizadas.' : 'Horas lançadas.' }) }} />}

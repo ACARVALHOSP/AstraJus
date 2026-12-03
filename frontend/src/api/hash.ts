@@ -5,11 +5,11 @@ export type Parametros = Record<string, string>
 
 // Os valores vêm da URL (qualquer pessoa pode montar um link) e acabam em caminhos de API como
 // /casos/<id>. Só aceitamos o formato de ids, números CNJ e rótulos simples; o resto é descartado.
-const VALOR_SEGURO = /^[\w.:@-]{1,120}$/ // "@" para logins em formato de e-mail
+const VALOR_SEGURO = /^[\w.,:@-]{1,120}$/ // "@" para e-mails; "," para listas de colunas/ordenação
 // Busca por texto digitada pela pessoa (só filtra na tela, não vai para caminhos de API): aceita espaço e acento.
-const TEXTO_LIVRE = new Set(['busca', 'tipo']) // 'tipo': rótulo do tipo de comunicação ("Intimação")
+const TEXTO_LIVRE = new Set(['busca', 'tipo', 'view']) // 'tipo': rótulo de comunicação; 'view': id/slug da view
 const valorSeguro = (nome: string, valor: string) =>
-  TEXTO_LIVRE.has(nome) ? valor.length >= 1 && valor.length <= 100 && !/[\u0000-\u001f]/.test(valor) : VALOR_SEGURO.test(valor)
+  TEXTO_LIVRE.has(nome) ? valor.length >= 1 && valor.length <= 120 && !/[\u0000-\u001f]/.test(valor) : VALOR_SEGURO.test(valor)
 const NOME_SEGURO = /^[A-Za-z][\w]{0,40}$/
 const ABA_SEGURA = /^[a-z0-9-]{1,40}(\/[a-z0-9-]{1,40})?$/ // aceita um subnível: "integracoes/admin"
 
