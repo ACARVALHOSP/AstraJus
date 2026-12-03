@@ -26,7 +26,7 @@ Telas em `frontend/src/routes` (arquivo · nº de linhas · subpasta de componen
 - [Processo.tsx](../frontend/src/routes/Processo.tsx) (267) · [processo/](../frontend/src/routes/processo)
 - [Publicacoes.tsx](../frontend/src/routes/Publicacoes.tsx) (289) · [publicacoes/](../frontend/src/routes/publicacoes)
 - [PublicacoesOab.tsx](../frontend/src/routes/PublicacoesOab.tsx) (134) · [publicacoes-oab/](../frontend/src/routes/publicacoes-oab)
-- [RegrasPrazo.tsx](../frontend/src/routes/RegrasPrazo.tsx) (582)
+- [RegrasPrazo.tsx](../frontend/src/routes/RegrasPrazo.tsx) (664)
 
 ## Módulos opcionais (`frontend/src/modulos`)
 

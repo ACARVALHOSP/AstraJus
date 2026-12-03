@@ -13,6 +13,7 @@ logs vão para stderr.
 import argparse
 import asyncio
 import base64
+import contextvars
 import hashlib
 import hmac
 import json
@@ -31,6 +32,7 @@ import threading
 import time
 import unicodedata
 from collections import deque
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
@@ -91,10 +93,16 @@ DATAJUD_API_KEY_PADRAO = "cDZHYzlZa0JadVREZDJCendQbXY6SkJlTzNjLV9TRENyQk1RdnFKZG
 
 DJEN_BASE_URL = "https://comunicaapi.pje.jus.br/api/v1/comunicacao"
 
-# A API DataJud é frequentemente lenta (observado ~48s em teste real); timeouts curtos
-# geram falso negativo, por isso o limite é alto e há uma nova tentativa.
-DATAJUD_TIMEOUT_S = 70.0
-DATAJUD_TENTATIVAS = 4  # o gateway do CNJ devolve 504 aos 60s; o sucesso é intermitente
+# A API DataJud é frequentemente lenta e o balanceador (NSX LB) corta conexões aos 60s com HTTP 504.
+# Em consultas interativas (tela/MCP), usamos 62s de timeout e 2 tentativas (<= ~130s, cabendo com folga
+# no limite de 170s do frontend). Retentativas mais longas ficam reservadas ao job em segundo plano.
+DATAJUD_TIMEOUT_S = 62.0
+DATAJUD_TIMEOUT_PARCIAL_RETRY_S = 20.0  # teto do retry único de refinamento quando já há hits válidos
+DATAJUD_TENTATIVAS = 2  # interativo (tela/MCP)
+try:
+    DATAJUD_TENTATIVAS_FUNDO = max(1, int(os.environ.get("CNJ_DATAJUD_TENTATIVAS_FUNDO", "4")))
+except ValueError:
+    DATAJUD_TENTATIVAS_FUNDO = 4
 DATAJUD_BACKOFF_S = 3.0
 
 DJEN_TIMEOUT_S = 30.0
@@ -135,19 +143,28 @@ DATAJUD_BACKOFF_JITTER = 0.25          # acréscimo aleatório de até 25%
 DATAJUD_RETRY_AFTER_MAX_S = 30.0       # teto para o cabeçalho Retry-After
 
 # Job de movimentos: cada rodada reprocessa só os processos que falharam por instabilidade do
-# DataJud (resposta parcial, 429/502/503/504, timeout). 0 rodadas máximas = só termina com sucesso.
+# DataJud (resposta parcial vazia, 429/502/503/504, timeout), com backoff exponencial entre rodadas.
+# Padrão de 3 rodadas evita loop infinito quando o cluster do CNJ fica degradado (0 = sem limite).
 try:
     DATAJUD_RODADA_INTERVALO_S = max(0.0, float(os.environ.get("CNJ_DATAJUD_RODADA_S", "60")))
 except ValueError:
     DATAJUD_RODADA_INTERVALO_S = 60.0
+DATAJUD_RODADA_BACKOFF_MAX_S = 600.0
 try:
-    DATAJUD_RODADAS_MAX = max(0, int(os.environ.get("CNJ_DATAJUD_RODADAS_MAX", "0")))
+    DATAJUD_RODADAS_MAX = max(0, int(os.environ.get("CNJ_DATAJUD_RODADAS_MAX", "3")))
 except ValueError:
-    DATAJUD_RODADAS_MAX = 0
+    DATAJUD_RODADAS_MAX = 3
+
+# Contexto de execução em segundo plano (ex.: job de movimentos): usado para reduzir prioridade na fila,
+# usar mais tentativas e não aceitar cache expirado como se fosse atualização nova.
+_DATAJUD_CONTEXTO_FUNDO: contextvars.ContextVar[bool] = contextvars.ContextVar("datajud_fundo", default=False)
 
 # Semáforo/lock criados sob demanda, dentro do loop em execução (ver _limitador_datajud).
 _LOOP_DATAJUD = None
 _SEM_DATAJUD = None
+_SEM_DATAJUD_FUNDO = None
+_COND_DATAJUD = None
+_INTERATIVAS_AGUARDANDO_DATAJUD = 0
 _LOCK_INTERVALO_DATAJUD = None
 _ULTIMO_INICIO_DATAJUD = 0.0
 
@@ -158,14 +175,63 @@ def _limitador_datajud():
     asyncio.Semaphore/Lock ficam presos ao loop em que foram criados; por isso são criados
     sob demanda e recriados quando a chamada vem de outro loop (comum em testes com asyncio.run).
     """
-    global _LOOP_DATAJUD, _SEM_DATAJUD, _LOCK_INTERVALO_DATAJUD, _ULTIMO_INICIO_DATAJUD
+    global _LOOP_DATAJUD, _SEM_DATAJUD, _SEM_DATAJUD_FUNDO, _COND_DATAJUD
+    global _INTERATIVAS_AGUARDANDO_DATAJUD, _LOCK_INTERVALO_DATAJUD, _ULTIMO_INICIO_DATAJUD
     loop = asyncio.get_running_loop()
     if _SEM_DATAJUD is None or _LOOP_DATAJUD is not loop:
         _LOOP_DATAJUD = loop
         _SEM_DATAJUD = asyncio.Semaphore(DATAJUD_MAX_CONCORRENTES)
+        # Job em segundo plano ocupa no máximo 1 vaga, preservando vagas para consultas interativas.
+        _SEM_DATAJUD_FUNDO = asyncio.Semaphore(1)
+        _COND_DATAJUD = asyncio.Condition()
+        _INTERATIVAS_AGUARDANDO_DATAJUD = 0
         _LOCK_INTERVALO_DATAJUD = asyncio.Lock()
         _ULTIMO_INICIO_DATAJUD = 0.0
     return _SEM_DATAJUD, _LOCK_INTERVALO_DATAJUD
+
+
+@asynccontextmanager
+async def _vaga_datajud(em_fundo: bool):
+    """Adquire vaga no limitador global dando prioridade a consultas interativas sobre o background."""
+    global _INTERATIVAS_AGUARDANDO_DATAJUD, _ULTIMO_INICIO_DATAJUD
+    semaforo, lock_intervalo = _limitador_datajud()
+    cond = _COND_DATAJUD
+    sem_fundo = _SEM_DATAJUD_FUNDO
+
+    if em_fundo:
+        async with sem_fundo:
+            async with cond:
+                await cond.wait_for(lambda: _INTERATIVAS_AGUARDANDO_DATAJUD == 0)
+            async with semaforo:
+                async with lock_intervalo:
+                    espera_intervalo = _ULTIMO_INICIO_DATAJUD + DATAJUD_INTERVALO_S - time.monotonic()
+                    if espera_intervalo > 0:
+                        await asyncio.sleep(espera_intervalo)
+                    _ULTIMO_INICIO_DATAJUD = time.monotonic()
+                yield
+    else:
+        decrementado = False
+        async with cond:
+            _INTERATIVAS_AGUARDANDO_DATAJUD += 1
+        try:
+            async with semaforo:
+                async with cond:
+                    _INTERATIVAS_AGUARDANDO_DATAJUD = max(0, _INTERATIVAS_AGUARDANDO_DATAJUD - 1)
+                    decrementado = True
+                    if _INTERATIVAS_AGUARDANDO_DATAJUD == 0:
+                        cond.notify_all()
+                async with lock_intervalo:
+                    espera_intervalo = _ULTIMO_INICIO_DATAJUD + DATAJUD_INTERVALO_S - time.monotonic()
+                    if espera_intervalo > 0:
+                        await asyncio.sleep(espera_intervalo)
+                    _ULTIMO_INICIO_DATAJUD = time.monotonic()
+                yield
+        finally:
+            if not decrementado:
+                async with cond:
+                    _INTERATIVAS_AGUARDANDO_DATAJUD = max(0, _INTERATIVAS_AGUARDANDO_DATAJUD - 1)
+                    if _INTERATIVAS_AGUARDANDO_DATAJUD == 0:
+                        cond.notify_all()
 
 
 MONITORAMENTO_AVISO_EXPIRACAO_DIAS = 30  # avisa por e-mail N dias antes de expirar
@@ -437,6 +503,12 @@ class CircuitBreaker:
         with self._lock:
             return self._estado
 
+    def cooldown_restante(self) -> float:
+        with self._lock:
+            if self._estado == self.ABERTO and self._aberto_em is not None:
+                return max(0.0, self.cooldown_s - (self._agora() - self._aberto_em))
+            return 0.0
+
 
 # 3 falhas consecutivas abrem o circuito; DJEN reabre em 5 min, DataJud em 10 min
 # (DataJud costuma ficar fora por mais tempo em horário de pico).
@@ -487,6 +559,45 @@ async def status_apis() -> dict:
 
 # --- Tool 1: DataJud ---------------------------------------------------------
 
+def _fallback_cache_datajud(chave_cache: str, tribunal_norm: str, numero: str) -> dict | None:
+    """Fallback stale-on-error: devolve a última resposta salva no cache expirado ou no snapshot
+    durável `processos_datajud` quando o DataJud falha temporariamente ou está com circuito aberto."""
+    if _CACHE_DATAJUD is None:
+        return None
+    expirado = _CACHE_DATAJUD.obter_expirado(chave_cache) if hasattr(_CACHE_DATAJUD, "obter_expirado") else None
+    if expirado is not None:
+        dados_cache, criado_em = expirado
+        if isinstance(dados_cache, dict) and not (dados_cache.get("encontrado") and not dados_cache.get("processos")):
+            idade_min = max(1, int((time.time() - criado_em) // 60))
+            return {
+                **dados_cache,
+                "cache_expirado": True,
+                "cache_criado_em": datetime.fromtimestamp(criado_em, timezone.utc).isoformat(),
+                "aviso": (
+                    f"DataJud indisponível no momento; exibindo a última consulta salva "
+                    f"(há ~{idade_min} min, pode estar desatualizada)."
+                ),
+            }
+    try:
+        instancias_salvas = RegistroClientesCasos(_CACHE_DATAJUD.caminho).obter_datajud(numero, tribunal_norm)
+    except Exception:
+        instancias_salvas = []
+    if instancias_salvas:
+        processos = [_extrair_processo_datajud(f) for f in instancias_salvas if isinstance(f, dict)]
+        if processos:
+            return {
+                "encontrado": True,
+                "total": len(processos),
+                "processos": processos,
+                "cache_expirado": True,
+                "aviso": (
+                    "DataJud indisponível no momento; exibindo o último snapshot salvo no banco "
+                    "(pode estar desatualizado)."
+                ),
+            }
+    return None
+
+
 @mcp.tool()
 async def consultar_processo_datajud(tribunal: str, numero_processo: str) -> dict:
     """Consulta metadados de um processo judicial (classe, órgão julgador, data de ajuizamento,
@@ -509,8 +620,9 @@ async def consultar_processo_datajud(tribunal: str, numero_processo: str) -> dic
     Limitações:
     - A API DataJud NÃO expõe nomes de partes (política de proteção de dados), então o
       resultado nunca inclui partes, autores ou réus.
-    - A API é lenta: esta tool usa timeout de 70s e até 3 tentativas automáticas em timeout,
-      429 ou 502/503/504. Uma consulta com falhas pode levar mais de dois minutos.
+    - A API é lenta: esta tool usa timeout de 62s e até 2 tentativas automáticas em timeout,
+      429 ou 502/503/504 (em segundo plano usa até 4 tentativas). Quando o DataJud está
+      indisponível, devolve o último cache/snapshot salvo com aviso ("cache_expirado": True).
     - Consulta apenas o tribunal informado; se não sabe o tribunal, deduza pelo número CNJ
       (segmento J.TR, ex: ".8.26." = TJSP) ou tente o tribunal superior correspondente.
     """
@@ -523,6 +635,7 @@ async def consultar_processo_datajud(tribunal: str, numero_processo: str) -> dic
         if erro_cnj:
             return _erro(erro_cnj)
 
+        em_fundo = _DATAJUD_CONTEXTO_FUNDO.get()
         chave_cache = f"v2:{tribunal_norm}:{numero}"
         if _CACHE_DATAJUD is not None:
             resultado_cache = await asyncio.to_thread(_CACHE_DATAJUD.obter, chave_cache)
@@ -544,6 +657,12 @@ async def consultar_processo_datajud(tribunal: str, numero_processo: str) -> dic
 
         resposta = await _datajud_post_com_retry(url, headers, corpo)
         if isinstance(resposta, dict):  # erro estruturado já montado
+            if resposta.get("temporario") and not em_fundo:
+                stale = await asyncio.to_thread(_fallback_cache_datajud, chave_cache, tribunal_norm, numero)
+                if stale is not None:
+                    log.info("DataJud fallback stale-on-error: %s/%s (%s)",
+                             tribunal_norm, numero, resposta.get("mensagem"))
+                    return stale
             return resposta
 
         dados, erro_json = _json_da_resposta(resposta)
@@ -568,16 +687,23 @@ async def consultar_processo_datajud(tribunal: str, numero_processo: str) -> dic
         if not processos:
             # total > 0 sem hits é resposta parcial disfarçada (o Elasticsearch não devolve os
             # documentos): falha temporária, nunca "encontrado" vazio nem cache.
+            if not em_fundo:
+                stale = await asyncio.to_thread(_fallback_cache_datajud, chave_cache, tribunal_norm, numero)
+                if stale is not None:
+                    return stale
             return {**_erro(
                 f"Resposta parcial da API DataJud para o processo {numero} no tribunal "
                 f"'{tribunal_norm}' ({total} resultado(s) indicado(s), nenhum documento recebido). "
                 "Tente novamente em alguns minutos."
             ), "temporario": True}
-        resultado = {"encontrado": True, "total": total, "processos": processos}
-        if _CACHE_DATAJUD is not None:
+
+        meta_parcial = _metadados_parcial_datajud(dados)
+        resultado = {"encontrado": True, "total": total, "processos": processos, **meta_parcial}
+        # Resposta parcial com hits é entregue ao usuário, mas não sobrescreve o snapshot nem o cache
+        # completo para que a próxima consulta possa recuperar eventuais graus ausentes.
+        if not meta_parcial and _CACHE_DATAJUD is not None:
             await asyncio.to_thread(RegistroClientesCasos(_CACHE_DATAJUD.caminho).salvar_datajud,
                                     numero, tribunal_norm, [p["datajud"] for p in processos])
-        if _CACHE_DATAJUD is not None:
             await asyncio.to_thread(_CACHE_DATAJUD.gravar, chave_cache, resultado)
         return resultado
 
@@ -586,66 +712,122 @@ async def consultar_processo_datajud(tribunal: str, numero_processo: str) -> dic
         return _erro(f"Erro inesperado ao consultar o DataJud: {exc}")
 
 
-def _datajud_resposta_parcial(resp: httpx.Response, corpo: dict) -> tuple[bool, int]:
-    """Detecta a resposta PARCIAL do Elasticsearch saturado: HTTP 200, mas `timed_out`,
-    `_shards.failed > 0` (es_rejected_execution_exception) ou `hits.total > 0` sem nenhum
-    `hits.hits`. Não é "processo não encontrado": é falha temporária, que deve ser retentada e
-    nunca ir para o cache. Corpo que não é JSON fica para o chamador tratar.
-
-    Devolve (incompleta, quantidade de shards falhos)."""
-    try:
-        dados = resp.json()
-    except ValueError:
-        return False, 0
+def _metadados_parcial_datajud(dados: dict) -> dict:
+    """Devolve metadados de aviso quando o Elasticsearch retornou documentos apesar de shards falhos
+    ou `timed_out`. Vazio quando a resposta foi 100% íntegra."""
     if not isinstance(dados, dict):
-        return False, 0
+        return {}
     shards = dados.get("_shards") if isinstance(dados.get("_shards"), dict) else {}
     try:
         shards_falhos = int(shards.get("failed") or 0)
     except (TypeError, ValueError):
         shards_falhos = 0
-    if dados.get("timed_out") or shards_falhos > 0:
-        return True, shards_falhos
+    timed_out = bool(dados.get("timed_out"))
+    if not timed_out and shards_falhos <= 0:
+        return {}
+    detalhe = f"{shards_falhos} shard(s) indisponível(is)" if shards_falhos > 0 else "tempo excedido em parte dos shards"
+    return {
+        "parcial": True,
+        "shards_falhos": shards_falhos,
+        "aviso": (
+            f"Resposta parcial do DataJud ({detalhe}); "
+            "os dados retornados são válidos, mas outras instâncias ou itens podem estar ausentes."
+        ),
+    }
+
+
+def _classificar_resposta_datajud(resp: httpx.Response, corpo: dict) -> tuple[str, int, int]:
+    """Classifica uma resposta HTTP 200 do Elasticsearch do DataJud em:
+    - ('completa', 0, n_hits): todos os shards responderam sem timeout nem hits vazios com total > 0.
+    - ('parcial_com_hits', shards_falhos, n_hits): há documentos úteis apesar de shards falhos/timed_out.
+    - ('parcial_vazia', shards_falhos, 0): nenhum documento retornado com shards falhos, timed_out ou
+      hits.total > 0 — falso negativo temporário que deve ser retentado e nunca cacheado.
+    Corpo que não é JSON fica como ('completa', 0, 0) para o chamador reportar erro de JSON.
+    """
+    try:
+        dados = resp.json()
+    except ValueError:
+        return "completa", 0, 0
+    if not isinstance(dados, dict):
+        return "completa", 0, 0
+    shards = dados.get("_shards") if isinstance(dados.get("_shards"), dict) else {}
+    try:
+        shards_falhos = int(shards.get("failed") or 0)
+    except (TypeError, ValueError):
+        shards_falhos = 0
+    timed_out = bool(dados.get("timed_out"))
     hits = dados.get("hits") if isinstance(dados.get("hits"), dict) else {}
+    n_hits = len(hits.get("hits") or [])
     try:
         tamanho = int(corpo.get("size", 10))
     except (TypeError, ValueError):
         tamanho = 10
-    if tamanho > 0 and _total_hits(hits) > 0 and not (hits.get("hits") or []):
-        return True, shards_falhos
-    return False, shards_falhos
+
+    if n_hits > 0:
+        if timed_out or shards_falhos > 0:
+            return "parcial_com_hits", shards_falhos, n_hits
+        return "completa", 0, n_hits
+
+    if timed_out or shards_falhos > 0:
+        return "parcial_vazia", shards_falhos, 0
+    if tamanho > 0 and _total_hits(hits) > 0:
+        return "parcial_vazia", shards_falhos, 0
+    return "completa", 0, 0
 
 
-async def _datajud_post_com_retry(url: str, headers: dict, corpo: dict):
-    """Faz o POST com timeout de 70s. Retenta em timeout, em 502/503/504 (gateway lento), em
-    429 (Elasticsearch sobrecarregado, comum em horário de pico) e em resposta parcial (HTTP 200
-    com shards falhos ou hits vazios apesar de total > 0 — também é saturação do cluster).
+def _datajud_resposta_parcial(resp: httpx.Response, corpo: dict) -> tuple[bool, int]:
+    """True apenas quando a resposta é parcial SEM hits (inconclusiva / falso negativo)."""
+    estado, shards_falhos, _ = _classificar_resposta_datajud(resp, corpo)
+    return estado == "parcial_vazia", shards_falhos
 
-    O tráfego passa por um limitador global (semáforo + intervalo mínimo entre inícios) para
-    reduzir a sobrecarga que provoca 429/504. Nas retentativas respeita Retry-After (até 30s)
-    ou usa backoff exponencial com jitter.
 
-    Retorna a resposta httpx em caso de sucesso, ou um dicionário de erro já pronto (com
-    "temporario": True quando as tentativas se esgotaram por falha transitória).
+async def _datajud_post_com_retry(
+    url: str,
+    headers: dict,
+    corpo: dict,
+    *,
+    tentativas: int | None = None,
+    em_fundo: bool | None = None,
+):
+    """Faz o POST ao DataJud respeitando circuit breaker, limitador prioritário e retentativas.
+
+    - Interativo (padrão): até `DATAJUD_TENTATIVAS` (2) tentativas com timeout de `DATAJUD_TIMEOUT_S` (62s),
+      prioridade sobre chamadas de fundo.
+    - Segundo plano (`em_fundo=True` ou `_DATAJUD_CONTEXTO_FUNDO`): até `DATAJUD_TENTATIVAS_FUNDO` (4)
+      tentativas, cedendo vagas na fila para chamadas interativas.
+    - Resposta HTTP 200 com `hits` preenchidos e `shards.failed > 0`: tenta no máximo 1 retry curto
+      (`DATAJUD_TIMEOUT_PARCIAL_RETRY_S`) para buscar resposta completa; se falhar ou seguir parcial,
+      devolve o melhor resultado obtido em vez de erro.
+    - Resposta HTTP 200 com `hits` vazio e `shards.failed > 0` ou `timed_out`: rejeita e retenta.
     """
-    global _ULTIMO_INICIO_DATAJUD
+    fundo = _DATAJUD_CONTEXTO_FUNDO.get() if em_fundo is None else em_fundo
+    if not _CIRCUIT_DATAJUD.pode_tentar():
+        restante = _CIRCUIT_DATAJUD.cooldown_restante()
+        return {**_erro(
+            f"API DataJud temporariamente em pausa após falhas consecutivas "
+            f"(nova tentativa automática em {int(round(restante))}s)."
+        ), "temporario": True, "circuito_aberto": True}
+
+    if tentativas is not None:
+        max_tentativas = max(1, tentativas)
+    else:
+        max_tentativas = DATAJUD_TENTATIVAS_FUNDO if fundo else DATAJUD_TENTATIVAS
+    if _CIRCUIT_DATAJUD.estado == CircuitBreaker.SEMI_ABERTO:
+        max_tentativas = 1  # sonda única no estado semi-aberto
+
     ultimo_problema = "sem detalhes"
+    melhor_parcial: tuple[httpx.Response, int, int] | None = None  # (resp, n_hits, shards_falhos)
+    retries_parcial_com_hits = 0
+
     async with _cliente(DATAJUD_TIMEOUT_S) as cliente:
-        for tentativa in range(1, DATAJUD_TENTATIVAS + 1):
-            semaforo, lock_intervalo = _limitador_datajud()
+        for tentativa in range(1, max_tentativas + 1):
             resp = None
-            async with semaforo:
-                # O intervalo é marcado no início efetivo da requisição, com o semáforo já tomado,
-                # para que as requisições não saiam em rajada quando uma vaga é liberada.
-                async with lock_intervalo:
-                    espera_intervalo = _ULTIMO_INICIO_DATAJUD + DATAJUD_INTERVALO_S - time.monotonic()
-                    if espera_intervalo > 0:
-                        await asyncio.sleep(espera_intervalo)
-                    _ULTIMO_INICIO_DATAJUD = time.monotonic()
+            timeout_req = DATAJUD_TIMEOUT_PARCIAL_RETRY_S if melhor_parcial is not None else DATAJUD_TIMEOUT_S
+            async with _vaga_datajud(fundo):
                 try:
-                    resp = await cliente.post(url, headers=headers, json=corpo)
+                    resp = await cliente.post(url, headers=headers, json=corpo, timeout=httpx.Timeout(timeout_req))
                 except httpx.TimeoutException:
-                    ultimo_problema = f"timeout após {DATAJUD_TIMEOUT_S:.0f}s"
+                    ultimo_problema = f"timeout após {timeout_req:.0f}s"
                 except httpx.HTTPError as exc:
                     ultimo_problema = f"erro de conexão: {exc}"
                 else:
@@ -665,15 +847,45 @@ async def _datajud_post_com_retry(url: str, headers: dict, corpo: dict):
                         _CIRCUIT_DATAJUD.registrar_sucesso()  # API respondeu com erro de cliente
                         return _erro(f"HTTP {resp.status_code} da API DataJud: {resp.text[:300]}")
                     else:
-                        parcial, shards_falhos = _datajud_resposta_parcial(resp, corpo)
-                        if parcial:
-                            ultimo_problema = f"resposta parcial ({shards_falhos} shards falhos)"
-                        else:
+                        estado, shards_falhos, n_hits = _classificar_resposta_datajud(resp, corpo)
+                        if estado == "completa":
                             _CIRCUIT_DATAJUD.registrar_sucesso()
                             return resp
+                        if estado == "parcial_com_hits":
+                            if (
+                                melhor_parcial is None
+                                or n_hits > melhor_parcial[1]
+                                or (n_hits == melhor_parcial[1] and shards_falhos < melhor_parcial[2])
+                            ):
+                                melhor_parcial = (resp, n_hits, shards_falhos)
+                            ultimo_problema = (
+                                f"resposta parcial com {n_hits} resultado(s) ({shards_falhos} shards falhos)"
+                            )
+                            # Já temos hits úteis: faz no máximo 1 tentativa extra de refinamento.
+                            if retries_parcial_com_hits >= 1 or tentativa >= max_tentativas:
+                                log.warning(
+                                    "DataJud devolvendo resposta parcial válida (%d hit(s), %d shards falhos)",
+                                    melhor_parcial[1], melhor_parcial[2],
+                                )
+                                _CIRCUIT_DATAJUD.registrar_sucesso()
+                                return melhor_parcial[0]
+                            retries_parcial_com_hits += 1
+                        else:
+                            ultimo_problema = f"resposta parcial ({shards_falhos} shards falhos)"
 
-            log.warning("DataJud tentativa %d/%d falhou: %s", tentativa, DATAJUD_TENTATIVAS, ultimo_problema)
-            if tentativa < DATAJUD_TENTATIVAS:
+            log.warning("DataJud tentativa %d/%d falhou: %s", tentativa, max_tentativas, ultimo_problema)
+            # Se esta foi a tentativa de refinamento após já termos hits válidos, devolve o melhor parcial.
+            if melhor_parcial is not None and (
+                retries_parcial_com_hits >= 1 and resp is not melhor_parcial[0]
+            ):
+                log.warning(
+                    "DataJud refinamento falhou (%s); devolvendo resposta parcial anterior (%d hit(s), %d shards falhos)",
+                    ultimo_problema, melhor_parcial[1], melhor_parcial[2],
+                )
+                _CIRCUIT_DATAJUD.registrar_sucesso()
+                return melhor_parcial[0]
+
+            if tentativa < max_tentativas:
                 espera = None
                 if resp is not None:
                     retry_after = (resp.headers.get("Retry-After") or "").strip()
@@ -687,9 +899,13 @@ async def _datajud_post_com_retry(url: str, headers: dict, corpo: dict):
                     espera = base * (1.0 + random.uniform(0.0, DATAJUD_BACKOFF_JITTER))
                 await asyncio.sleep(espera)
 
+    if melhor_parcial is not None:
+        _CIRCUIT_DATAJUD.registrar_sucesso()
+        return melhor_parcial[0]
+
     _CIRCUIT_DATAJUD.registrar_falha()
     return {**_erro(
-        f"Falha ao consultar o DataJud após {DATAJUD_TENTATIVAS} tentativas ({ultimo_problema}). "
+        f"Falha ao consultar o DataJud após {max_tentativas} tentativas ({ultimo_problema}). "
         "A API é instável em horários de pico; tente novamente em alguns minutos."
     ), "temporario": True}
 
@@ -6133,8 +6349,8 @@ class _AutenticacaoBearer:
         await _responder(send, 405, b"Metodo nao permitido")
 
     async def _regras_prazo(self, scope, receive, send, resto: str) -> None:
-        """Regras de prazo: GET/POST /regras-prazo, GET/PATCH/DELETE /regras-prazo/<id>
-        e POST /regras-prazo/previa {palavras} -> leitura humana da expressão."""
+        """Regras de prazo: GET/POST /regras-prazo, GET/PATCH/DELETE /regras-prazo/<id>,
+        POST /regras-prazo/previa e POST /regras-prazo/padroes."""
         repo = regras_prazo.Repositorio(self.gestao.caminho)
         metodo = scope.get("method")
         try:
@@ -6145,6 +6361,13 @@ class _AutenticacaoBearer:
                 dados = await self._corpo_json(receive, send)
                 if dados is not None:
                     await _json(send, 200, {"leitura": regras_prazo.compilar(dados.get("palavras")).descrever()})
+                return
+            if resto == "padroes":
+                if metodo != "POST":
+                    await _responder(send, 405, b"Metodo nao permitido")
+                    return
+                resultado = regras_prazo.semear_padroes(self.gestao.caminho, usuario=scope.get("usuario") or "padrão")
+                await _json(send, 200, resultado)
                 return
             if metodo == "GET":
                 if not resto:
