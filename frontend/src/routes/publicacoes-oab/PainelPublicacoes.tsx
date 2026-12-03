@@ -6,7 +6,7 @@ import AcoesTabela from '../../AcoesTabela'
 import Carregamento from '../../Carregamento'
 import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import type { RowSelectionState, SortingState } from '@tanstack/react-table'
-import { AlertTriangle, Archive, Check, FilePlus, Info, Keyboard, Link2, PanelRight, Unlink } from 'lucide-react'
+import { AlertTriangle, Archive, Check, FilePlus, Info, Keyboard, Link2, PanelRight, Unlink, UserCheck } from 'lucide-react'
 import { Badge, Button, Callout, Checkbox, Dialog, Flex, IconButton, Popover, Select, Text, TextField } from '@radix-ui/themes'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCliente } from '../../api/ClienteContext'
@@ -29,7 +29,7 @@ import {
 } from '../../tabela'
 import {
   advogadosPublicacao, CHAVE_COLUNAS, COLUNAS_OPCIONAIS, COR_STATUS, corTipo, dataCaptura, dataCapturaCurta, dataDivulgacao, lerPreferencias,
-  nomePublicacao, numeroPublicacao, orgaoPublicacao, ROTULO_STATUS, urlPublicacao, type ContagemStatus, type PublicacaoOab,
+  nomePublicacao, numeroPublicacao, orgaoPublicacao, polosPublicacao, ROTULO_STATUS, urlPublicacao, type ContagemStatus, type PublicacaoOab,
 } from './dados'
 import ProcessoPublicacao from './ProcessoPublicacao'
 import type { Caso } from '../casos/ListaCasos'
@@ -441,12 +441,74 @@ export default function PainelPublicacoes({ Captura, abas }: { Captura: Componen
     return (
       <Flex direction="column" gap="1" className="oab-destino">
         {d.clientes.map(c => (
-          <Badge key={c.id} color="red" variant="solid" title="A publicação é destinada a um cliente do escritório: atenção ao prazo">
-            <span aria-hidden="true">❗</span><span className="aj-sr-only">Atenção: </span>
-            Cliente{c.polo ? ` (parte ${POLO_CURTO[c.polo]})` : ''}: {formatarNomeExibicao(c.nome)}
+          <Badge key={c.id} variant="soft" title={`Cliente do escritório: ${formatarNomeExibicao(c.nome)} — atenção ao prazo`}>
+            <UserCheck size={12} aria-hidden="true" />
+            Cliente{c.polo ? ` · ${POLO_CURTO[c.polo]}` : ''}: {formatarNomeExibicao(c.nome)}
           </Badge>
         ))}
       </Flex>
+    )
+  }
+  const partesCelula = (p: PublicacaoOab) => {
+    const { ativo, passivo } = polosPublicacao(p)
+    const d = p.destino
+    const clientes = d?.tipo === 'cliente' ? d.clientes : []
+    const clienteNoAtivo = clientes.some(c => c.polo === 'ativo')
+    const clienteNoPassivo = clientes.some(c => c.polo === 'passivo')
+    const clienteSemPolo = clientes.length > 0 && !clienteNoAtivo && !clienteNoPassivo
+    const nomesClientes = clientes.map(c => formatarNomeExibicao(c.nome)).filter(Boolean).join(', ')
+    const temPolos = ativo.length > 0 || passivo.length > 0
+
+    const seloInline = (poloRotulo?: string) => (
+      <Badge
+        size="1"
+        variant="soft"
+        className="oab-cliente-selo-inline"
+        title={`Cliente do escritório: ${nomesClientes} — atenção ao prazo`}
+      >
+        <UserCheck size={11} aria-hidden="true" />
+        Cliente{poloRotulo ? ` · ${poloRotulo}` : ''}
+      </Badge>
+    )
+
+    if (!temPolos) {
+      return (
+        <>
+          <div>Partes não informadas</div>
+          {d && <div className="oab-destino-linha">{seloDestino(p)}</div>}
+        </>
+      )
+    }
+
+    return (
+      <div className="oab-polos">
+        {ativo.length > 0 && (
+          <div
+            className={`oab-polo-linha${clienteNoAtivo ? ' oab-polo-cliente' : clienteNoPassivo ? ' oab-polo-secundario' : ''}`}
+            title={`Polo ativo: ${ativo.join(' / ')}`}
+          >
+            <span className="oab-polo-rotulo">Ativo:</span>
+            {ativo.join(' / ')}
+            {clienteNoAtivo && seloInline('Ativo')}
+          </div>
+        )}
+        {passivo.length > 0 && (
+          <div
+            className={`oab-polo-linha${clienteNoPassivo ? ' oab-polo-cliente' : clienteNoAtivo ? ' oab-polo-secundario' : ''}`}
+            title={`Polo passivo: ${passivo.join(' / ')}`}
+          >
+            <span className="oab-polo-rotulo">Passivo:</span>
+            {passivo.join(' / ')}
+            {clienteNoPassivo && seloInline('Passivo')}
+          </div>
+        )}
+        {clienteSemPolo && (
+          <div className="oab-destino-linha">{seloDestino(p)}</div>
+        )}
+        {d?.tipo === 'contraria' && (
+          <div className="oab-destino-linha">{seloDestino(p)}</div>
+        )}
+      </div>
     )
   }
   const paraCliente = (p: PublicacaoOab) => p.destino?.tipo === 'cliente'
@@ -474,6 +536,9 @@ export default function PainelPublicacoes({ Captura, abas }: { Captura: Componen
         <>
           <div className="oab-data">{dataDivulgacao(row.original)}</div>
           <div className="oab-secundario">capturado {dataCapturaCurta(row.original)}</div>
+          {row.original.dados?.tipoComunicacao && (
+            <div className="oab-tipo-linha">{seloTipo(row.original)}</div>
+          )}
         </>
       ),
     },
@@ -493,12 +558,7 @@ export default function PainelPublicacoes({ Captura, abas }: { Captura: Componen
       id: 'partes',
       header: 'Partes',
       enableSorting: false,
-      cell: ({ row }) => (
-        <>
-          {nomePublicacao(row.original)}
-          {row.original.destino && <div className="oab-destino-linha">{seloDestino(row.original)}</div>}
-        </>
-      ),
+      cell: ({ row }) => partesCelula(row.original),
     },
     ...opcionais.map<ColunaTabela<PublicacaoOab>>(c => ({
       id: `opt_${c.key}`,
@@ -515,12 +575,12 @@ export default function PainelPublicacoes({ Captura, abas }: { Captura: Componen
     } satisfies ColunaTabela<PublicacaoOab>] : []),
     {
       id: 'situacao',
-      header: 'Situação/Tipo',
+      header: 'Situação',
       enableSorting: false,
       meta: { className: 'oab-col-situacao' } satisfies ColunaMeta,
       cell: ({ row }) => (
         <>
-          <div className="oab-situacao-selos">{seloStatus(row.original)}{row.original.dados?.tipoComunicacao && seloTipo(row.original)}</div>
+          <div className="oab-situacao-selos">{seloStatus(row.original)}</div>
           <div className="oab-vinculo-linha">{vinculo(row.original)}</div>
         </>
       ),
