@@ -4632,6 +4632,9 @@ class _AutenticacaoBearer:
         if (caminho == "/preferencias" or caminho.startswith("/preferencias/")) and self.gestao is not None:
             await self._preferencias(scope, receive, send, caminho[len("/preferencias/"):] or None)
             return
+        if (caminho == "/views" or caminho.startswith("/views/")) and self.gestao is not None:
+            await self._views(scope, receive, send, caminho[len("/views/"):] or None)
+            return
         if caminho == "/lancamentos" and self.gestao is not None:
             await self._lancamentos(scope, receive, send)
             return
@@ -5304,6 +5307,87 @@ class _AutenticacaoBearer:
             return
         self.gestao.salvar_preferencia(usuario, chave, valor, _agora_utc)
         await _json(send, 200, {"ok": True})
+
+    async def _views(self, scope, receive, send, view_id: str | None) -> None:
+        """CRUD de views salvas de tabelas:
+        GET /views?tela=<tela>, POST /views, PATCH /views/<id>, DELETE /views/<id>."""
+        usuario = scope.get("usuario") or ""
+        metodo = scope.get("method")
+        admin = scope.get("papel") == "admin"
+
+        if metodo == "GET" and not view_id:
+            tela = (dict(_query(scope)).get("tela") or "").strip()
+            if not tela or not re.fullmatch(r"[a-z0-9_-]{1,40}", tela):
+                await _json(send, 400, _erro("Informe o parâmetro 'tela'."))
+                return
+            views = self.gestao.listar_views_salvas(tela, usuario)
+            await _json(send, 200, {"views": views})
+            return
+
+        if metodo == "POST" and not view_id:
+            corpo = await _ler_corpo(receive, limite=32 * 1024)
+            if corpo is None:
+                await _json(send, 413, _erro("Payload grande demais."))
+                return
+            try:
+                dados = json.loads(corpo.decode("utf-8") or "{}")
+            except (ValueError, UnicodeDecodeError):
+                await _json(send, 400, _erro("JSON inválido."))
+                return
+            if not isinstance(dados, dict):
+                await _json(send, 400, _erro("Envie um objeto JSON."))
+                return
+            tela = str(dados.get("tela") or "").strip()
+            nome = str(dados.get("nome") or "").strip()
+            if not tela or not re.fullmatch(r"[a-z0-9_-]{1,40}", tela):
+                await _json(send, 400, _erro("Tela inválida."))
+                return
+            if not nome or len(nome) > 80:
+                await _json(send, 400, _erro("Informe um nome entre 1 e 80 caracteres."))
+                return
+            estado = dados.get("estado") if isinstance(dados.get("estado"), dict) else {}
+            compartilhada = bool(dados.get("compartilhada", False))
+            view = self.gestao.criar_view_salva(tela, nome, usuario, compartilhada, estado, _agora_utc)
+            await _json(send, 201, {"view": view})
+            return
+
+        if metodo == "PATCH" and view_id:
+            corpo = await _ler_corpo(receive, limite=32 * 1024)
+            if corpo is None:
+                await _json(send, 413, _erro("Payload grande demais."))
+                return
+            try:
+                dados = json.loads(corpo.decode("utf-8") or "{}")
+            except (ValueError, UnicodeDecodeError):
+                await _json(send, 400, _erro("JSON inválido."))
+                return
+            if not isinstance(dados, dict):
+                await _json(send, 400, _erro("Envie um objeto JSON."))
+                return
+            try:
+                atualizada = self.gestao.atualizar_view_salva(view_id, usuario, dados, _agora_utc, admin=admin)
+            except PermissionError as exc:
+                await _json(send, 403, _erro(str(exc)))
+                return
+            if not atualizada:
+                await _json(send, 404, _erro("View não encontrada."))
+                return
+            await _json(send, 200, {"view": atualizada})
+            return
+
+        if metodo == "DELETE" and view_id:
+            try:
+                removida = self.gestao.excluir_view_salva(view_id, usuario, admin=admin)
+            except PermissionError as exc:
+                await _json(send, 403, _erro(str(exc)))
+                return
+            if not removida:
+                await _json(send, 404, _erro("View não encontrada."))
+                return
+            await _json(send, 200, {"ok": True})
+            return
+
+        await _responder(send, 405, b"Metodo nao permitido")
 
     async def _casos(self, scope, receive, send):
         metodo = scope.get("method")

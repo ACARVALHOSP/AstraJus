@@ -427,6 +427,19 @@ def _criar_schema(conexao: sqlite3.Connection) -> None:
                 PRIMARY KEY (usuario, chave)
             );
 
+            -- Views salvas de tabelas (filtros, ordenação e visibilidade de colunas por tela).
+            CREATE TABLE IF NOT EXISTS views_salvas (
+                id TEXT PRIMARY KEY,
+                tela TEXT NOT NULL,
+                nome TEXT NOT NULL,
+                usuario TEXT NOT NULL,
+                compartilhada INTEGER NOT NULL DEFAULT 0,
+                estado TEXT NOT NULL,
+                criado_em TEXT NOT NULL,
+                atualizado_em TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_views_salvas_tela ON views_salvas (tela, usuario);
+
             -- Cópia local das cobranças do Asaas (por ambiente), atualizada pelo webhook e por
             -- sincronizações periódicas; a tela Pagamentos lê daqui.
             CREATE TABLE IF NOT EXISTS asaas_cobrancas (
@@ -1857,6 +1870,120 @@ class RegistroClientesCasos:
                 "INSERT INTO preferencias_usuario (usuario, chave, valor, atualizado_em) VALUES (?, ?, ?, ?) "
                 "ON CONFLICT(usuario, chave) DO UPDATE SET valor = excluded.valor, atualizado_em = excluded.atualizado_em",
                 (usuario, chave, json.dumps(valor, ensure_ascii=False), agora().isoformat()))
+
+    # ── Views salvas de tabelas ──
+    def listar_views_salvas(self, tela: str, usuario: str) -> list[dict]:
+        """Views salvas de uma tela visíveis para o usuário (próprias ou compartilhadas)."""
+        with _abrir(self.caminho) as conexao:
+            linhas = conexao.execute(
+                "SELECT id, tela, nome, usuario, compartilhada, estado, criado_em, atualizado_em "
+                "FROM views_salvas WHERE tela = ? AND (usuario = ? OR compartilhada = 1) "
+                "ORDER BY criado_em ASC, nome ASC",
+                (tela, usuario),
+            ).fetchall()
+        resultado = []
+        for vid, v_tela, nome, dono, comp, estado_raw, criado, atualizado in linhas:
+            try:
+                estado = json.loads(estado_raw)
+            except (ValueError, TypeError):
+                estado = {}
+            resultado.append({
+                "id": vid,
+                "tela": v_tela,
+                "nome": nome,
+                "usuario": dono,
+                "compartilhada": bool(comp),
+                "propria": dono == usuario,
+                "estado": estado if isinstance(estado, dict) else {},
+                "criado_em": criado,
+                "atualizado_em": atualizado,
+            })
+        return resultado
+
+    def criar_view_salva(
+        self, tela: str, nome: str, usuario: str, compartilhada: bool, estado: dict, agora
+    ) -> dict:
+        view_id = uuid.uuid4().hex[:12]
+        momento = agora().isoformat()
+        estado_seguro = estado if isinstance(estado, dict) else {}
+        with _abrir(self.caminho) as conexao, conexao:
+            conexao.execute(
+                "INSERT INTO views_salvas (id, tela, nome, usuario, compartilhada, estado, criado_em, atualizado_em) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    view_id,
+                    tela,
+                    nome,
+                    usuario,
+                    1 if compartilhada else 0,
+                    json.dumps(estado_seguro, ensure_ascii=False),
+                    momento,
+                    momento,
+                ),
+            )
+        return {
+            "id": view_id,
+            "tela": tela,
+            "nome": nome,
+            "usuario": usuario,
+            "compartilhada": bool(compartilhada),
+            "propria": True,
+            "estado": estado_seguro,
+            "criado_em": momento,
+            "atualizado_em": momento,
+        }
+
+    def atualizar_view_salva(
+        self, view_id: str, usuario: str, dados: dict, agora, *, admin: bool = False
+    ) -> dict | None:
+        with _abrir(self.caminho) as conexao, conexao:
+            atual = conexao.execute(
+                "SELECT id, tela, nome, usuario, compartilhada, estado, criado_em, atualizado_em "
+                "FROM views_salvas WHERE id = ?",
+                (view_id,),
+            ).fetchone()
+            if not atual:
+                return None
+            vid, v_tela, nome_atual, dono, comp_atual, estado_raw, criado, _ = atual
+            if dono != usuario and not admin:
+                raise PermissionError("Apenas quem criou a view ou um administrador pode alterá-la.")
+            novo_nome = str(dados.get("nome") or nome_atual).strip() or nome_atual
+            nova_comp = bool(dados["compartilhada"]) if "compartilhada" in dados else bool(comp_atual)
+            if "estado" in dados and isinstance(dados["estado"], dict):
+                novo_estado = dados["estado"]
+            else:
+                try:
+                    novo_estado = json.loads(estado_raw)
+                except (ValueError, TypeError):
+                    novo_estado = {}
+            momento = agora().isoformat()
+            conexao.execute(
+                "UPDATE views_salvas SET nome = ?, compartilhada = ?, estado = ?, atualizado_em = ? WHERE id = ?",
+                (novo_nome, 1 if nova_comp else 0, json.dumps(novo_estado, ensure_ascii=False), momento, view_id),
+            )
+        return {
+            "id": vid,
+            "tela": v_tela,
+            "nome": novo_nome,
+            "usuario": dono,
+            "compartilhada": nova_comp,
+            "propria": dono == usuario,
+            "estado": novo_estado,
+            "criado_em": criado,
+            "atualizado_em": momento,
+        }
+
+    def excluir_view_salva(self, view_id: str, usuario: str, *, admin: bool = False) -> bool:
+        with _abrir(self.caminho) as conexao, conexao:
+            atual = conexao.execute(
+                "SELECT usuario FROM views_salvas WHERE id = ?", (view_id,)
+            ).fetchone()
+            if not atual:
+                return False
+            if atual[0] != usuario and not admin:
+                raise PermissionError("Apenas quem criou a view ou um administrador pode excluí-la.")
+            conexao.execute("DELETE FROM views_salvas WHERE id = ?", (view_id,))
+        return True
 
     # ── Cópia local das cobranças do Asaas ──
     def salvar_cobrancas_asaas(self, ambiente: str, cobrancas: list[dict], agora, *, completa: bool = False) -> None:
