@@ -28,8 +28,8 @@
 .oab-linha-selecionada > td { background: var(--accent-a2); }
 .oab-data { font-weight: 600; font-variant-numeric: tabular-nums; }
 .oab-numero {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12px;
+  font-family: var(--code-font-family);
+  font-size: var(--font-size-1);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -60,7 +60,8 @@
 .oab-rotulo { font-size: 12px; }
 .oab-detalhes .oab-inteiro-teor {
   margin: 0.375rem 0 0; padding: 0.75rem 1rem; text-align: start;
-  font-size: 14px; line-height: 1.6; background: var(--color-panel-solid);
+  font-size: var(--font-size-2); line-height: 1.65; max-inline-size: 70ch;
+  background: var(--color-panel-solid);
   border: 1px solid var(--gray-a4); border-radius: var(--radius-2);
 }
 .oab-link { font-size: 13px; color: var(--accent-11); }

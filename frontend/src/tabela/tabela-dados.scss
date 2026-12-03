@@ -258,7 +258,7 @@
   min-width: 18px;
   height: 18px;
   padding: 0 4px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--code-font-family);
   font-size: 11px;
   border-radius: var(--radius-1);
   border: 1px solid var(--gray-a6);
@@ -271,8 +271,8 @@
 }
 
 .td-mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12px;
+  font-family: var(--code-font-family);
+  font-size: var(--font-size-1);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }

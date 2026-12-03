@@ -6,7 +6,7 @@
 .casos-celula-secundaria { font-size: 13px; color: var(--gray-11); margin-top: 0.25rem; }
 .casos-detalhe-cabecalho { display: flex; flex-direction: column; align-items: flex-start; gap: 0.75rem; }
 .casos-detalhe-cabecalho h1 { max-width: 38ch; }
-.casos-cnj { font-size: 13px; color: var(--gray-11); font-variant-numeric: tabular-nums; }
+.casos-cnj { font-family: var(--code-font-family); font-size: var(--font-size-1); color: var(--gray-11); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 .casos-resumo {
   padding: 1rem 1.25rem;
@@ -29,7 +29,7 @@
 /* Capa do processo */
 .capa-processo { min-width: 0; }
 .capa-processo .casos-titulo-linha h2 { margin: 0; }
-.capa-numero { font-size: 1.15rem; font-weight: 600; margin-block: 1.25rem; overflow-wrap: anywhere; color: var(--gray-12); }
+.capa-numero { font-family: var(--code-font-family); font-size: var(--font-size-4); font-weight: 600; font-variant-numeric: tabular-nums; margin-block: 1.25rem; overflow-wrap: anywhere; color: var(--gray-12); }
 .capa-parte { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 0.5rem; margin-inline-end: 1.25rem; margin-bottom: 0.25rem; }
 .capa-mais { margin-block: 1.25rem; }
 .capa-acoes { display: flex; align-items: center; flex-wrap: wrap; gap: 0.75rem; margin-block: 1rem; }
