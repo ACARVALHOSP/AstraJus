@@ -9,7 +9,9 @@ import { buscarJson, enviarJson, requisitar } from '../../api/rest'
 import { ErroMCP } from '../../api/mcpClient'
 import { formatarDataSimples, isoLocal } from '../../utils/formatadores'
 import type { PublicacaoOab } from '../publicacoes-oab/dados'
-import { calcularVencimento, type Sugestao } from './regrasPrazo'
+import {
+  calcularVencimento, filtrarSugestoesVigentes, publicacaoTemAtividade, type Sugestao, type VencimentoCalculado,
+} from './regrasPrazo'
 
 /** Evento do processo que pode disparar uma regra de prazo. `data` é AAAA-MM-DD. */
 type Evento = {
@@ -20,7 +22,7 @@ type Evento = {
   /** Tipo da comunicação e do documento do DJEN (só publicações), para regras por tipo de publicação. */
   tipos?: string[]
 }
-type Item = { evento: Evento; sugestao: Sugestao }
+type Item = { evento: Evento; sugestao: Sugestao; vencimento?: VencimentoCalculado }
 
 type CapaProcesso = {
   tribunal?: string | null
@@ -124,20 +126,24 @@ export default function SugestaoPrazos({ casoId, onAplicado }: { casoId: string;
     queryFn: async ({ signal }): Promise<Item[]> => {
       if (!cliente) return []
       const api = `/casos/${encodeURIComponent(casoId)}`
-      const [caso, publicacoes] = await Promise.allSettled([
+      const [caso, publicacoes, atividadesResp] = await Promise.allSettled([
         buscarJson<{ processos?: string[] }>(cliente, api, signal),
         buscarJson<{ publicacoes?: PublicacaoOab[] }>(cliente, `${api}/publicacoes`, signal),
+        buscarJson<{ atividades?: Array<{ origem_djen_hash?: string | null; observacoes?: string | null }> }>(cliente, `${api}/atividades`, signal),
       ])
       const numeros = caso.status === 'fulfilled' ? caso.value.processos ?? [] : []
+      const atividades = atividadesResp.status === 'fulfilled' ? atividadesResp.value.atividades ?? [] : []
       // A capa traz o código do movimento e os complementos que alimentam as regras por palavra-chave.
       const capas = await Promise.allSettled(numeros.map(n =>
         buscarJson<CapaProcesso>(cliente, `${api}/processos/${encodeURIComponent(n)}/capa`, signal)))
+      const capasValidas = capas.flatMap(c => (c.status === 'fulfilled' ? [c.value] : []))
+      const hoje = isoLocal(new Date())
       const limite = isoLocal(new Date(Date.now() - DIAS_DA_JANELA * 86_400_000))
       const eventos = eventosRecentes(
         publicacoes.status === 'fulfilled' ? publicacoes.value.publicacoes ?? [] : [],
-        capas.flatMap(c => (c.status === 'fulfilled' ? [c.value] : [])),
+        capasValidas,
         limite,
-      )
+      ).filter(e => e.origem !== 'publicacao' || !publicacaoTemAtividade(e.id, atividades))
       // Leitura: usa requisitar para não disparar avisarDadosAlterados a cada consulta de sugestões.
       const respostas = await Promise.allSettled(eventos.map(async evento => {
         const resposta = await requisitar(cliente, `${api}/regras-prazo/sugestoes`, {
@@ -151,7 +157,13 @@ export default function SugestaoPrazos({ casoId, onAplicado }: { casoId: string;
         if (resposta.status !== 'fulfilled') return
         for (const sugestao of resposta.value) itens.push({ evento: eventos[indice], sugestao })
       })
-      return itens
+      const primeiraCapa = capasValidas[0]
+      return filtrarSugestoesVigentes(cliente, {
+        itens,
+        tribunal: primeiraCapa?.tribunal ?? '',
+        municipio: primeiraCapa?.cidade ?? '',
+        hoje,
+      })
     },
   })
 
@@ -234,16 +246,18 @@ function RevisarPrazo({ casoId, item, onClose, onCriado }: {
   const { avisar } = useAvisos()
   const queryClient = useQueryClient()
   const [titulo, setTitulo] = useState(item.sugestao.tipo.nome.slice(0, 200))
-  const [vencimento, setVencimento] = useState('')
-  const [calculando, setCalculando] = useState(true)
-  const [estimativa, setEstimativa] = useState<{ aConfirmar: boolean; fonte: string } | null>(null)
+  const [vencimento, setVencimento] = useState(item.vencimento?.data ?? '')
+  const [calculando, setCalculando] = useState(!item.vencimento)
+  const [estimativa, setEstimativa] = useState<{ aConfirmar: boolean; fonte: string } | null>(
+    item.vencimento ? { aConfirmar: item.vencimento.aConfirmar, fonte: item.vencimento.fonte } : null,
+  )
   const [erro, setErro] = useState('')
   const [salvando, setSalvando] = useState(false)
 
   // Tribunal e município da capa do primeiro número do processo (mesma origem usada em AtividadePublicacao).
   const capa = useQuery({
     queryKey: ['caso-capa-prazo', cliente?.token, casoId],
-    enabled: Boolean(cliente),
+    enabled: Boolean(cliente) && !item.vencimento,
     queryFn: async ({ signal }): Promise<{ tribunal: string; municipio: string }> => {
       if (!cliente) return { tribunal: '', municipio: '' }
       const api = `/casos/${encodeURIComponent(casoId)}`
@@ -258,7 +272,7 @@ function RevisarPrazo({ casoId, item, onClose, onCriado }: {
 
   useEffect(() => {
     // Espera a capa para não calcular duas vezes (primeiro sem feriados locais, depois com eles).
-    if (!cliente || capa.isLoading) return
+    if (item.vencimento || !cliente || capa.isLoading) return
     let ativo = true
     setCalculando(true)
     setEstimativa(null)

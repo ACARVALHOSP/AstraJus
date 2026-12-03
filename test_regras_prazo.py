@@ -450,6 +450,32 @@ class SugestoesTest(unittest.TestCase):
         segundo = regras_prazo.semear_padroes(self.caminho)
         self.assertEqual(segundo, {"tipos": 0, "regras": 0})
 
+    def test_publicacao_com_atividade_nao_sugere_prazo(self):
+        t = self.criar_tipo()
+        r1 = self.criar_regra(t, nome="Regra 1")
+        self.criar_regra(t, nome="Regra 2", escopo=[], palavras="contestar")
+        self.definir_acao("Ação de Cobrança")
+        # Publicação vinculada via origem_djen_hash
+        pubs = db.RegistroPublicacoesOAB(self.caminho)
+        pubs.registrar("pub-com-ativ", None, "ANA", NUMERO, {"texto": "Contestar"}, "tratada", self.caso["id"], AGORA)
+        self.gestao.criar_atividade(
+            self.caso["id"], "prazo", "Contestação", "2026-12-01", None, None, AGORA,
+            origem_djen_hash="pub-com-ativ",
+        )
+        self.assertEqual(self.repo.sugestoes(self.caso["id"], self.evento("Contestar", id="pub-com-ativ")), [])
+        # Publicação legada com marcador em observacoes (sem origem_djen_hash)
+        self.gestao.criar_atividade(
+            self.caso["id"], "prazo", "Contestação", "2026-12-01", None,
+            'Prazo revisado.\nPublicação DJEN: pub-legada\n{"publicacao":"pub-legada"}', AGORA,
+        )
+        self.assertEqual(self.repo.sugestoes(self.caso["id"], self.evento("Contestar", id="pub-legada")), [])
+        # Publicação com uma regra já aplicada não sugere outras regras
+        self.repo.reservar(r1["id"], "publicacao", "pub-aplicada", self.caso["id"], "aplicado", "ana", AGORA)
+        self.assertEqual(self.repo.sugestoes(self.caso["id"], self.evento("Contestar", id="pub-aplicada")), [])
+        # Outra publicação e movimento continuam recebendo sugestões normalmente
+        self.assertEqual(len(self.repo.sugestoes(self.caso["id"], self.evento("Contestar", id="pub-livre"))), 2)
+        self.assertEqual(len(self.repo.sugestoes(self.caso["id"], self.evento("Contestar", origem="movimento", id="mov-1"))), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
