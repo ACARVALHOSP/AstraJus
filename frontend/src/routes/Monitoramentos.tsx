@@ -1,14 +1,15 @@
 import { useAvisos } from '../Avisos'
 import CabecalhoPagina from '../CabecalhoPagina'
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { SortingState } from '@tanstack/react-table'
 import { AlertTriangle, Info } from 'lucide-react'
 import { Badge, Button, Callout, Dialog, Flex, Heading, Select, Tabs, Text, TextField } from '@radix-ui/themes'
 import Carregamento from '../Carregamento'
-import TabelaResponsiva from '../TabelaResponsiva'
 import AcoesTabela from '../AcoesTabela'
 import { useCliente } from '../api/ClienteContext'
 import { diasEntreDatas, formatarNumeroCNJ, hojeIso } from '../utils/formatadores'
 import { useEstreita } from '../utils/useEstreita'
+import { TabelaDados, type ColunaMeta, type ColunaTabela } from '../tabela'
 import './monitoramentos/monitoramentos.scss'
 import { formatarData } from '../utils/listasRapidas'
 
@@ -343,30 +344,13 @@ function Painel({ abas }: { abas?: ReactNode }) {
                   ))}
                 </ul>
               ) : (
-                <TabelaResponsiva principais={['Critério']}>
-                  <table aria-label="Monitoramentos ativos" className="mon-tabela">
-                    <thead>
-                      <tr>
-                        <th className="mon-col-criterio">Critério</th>
-                        <th>Nome</th>
-                        <th className="mon-col-coleta">Última verificação</th>
-                        <th className="mon-col-expira">Expira em</th>
-                        <th className="tabela-acoes mon-col-acoes">Ações</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {lista.map(mon => (
-                        <tr key={mon.id}>
-                          <td>{criterioCelula(mon)}</td>
-                          <td>{mon.criterio?.nome || <Text color="gray">—</Text>}</td>
-                          <td>{coletaCelula(mon)}</td>
-                          <td>{expiraCelula(mon)}</td>
-                          <td className="tabela-acoes">{acoes(mon)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </TabelaResponsiva>
+                <TabelaMonitoramentos
+                  lista={lista}
+                  criterioCelula={criterioCelula}
+                  coletaCelula={coletaCelula}
+                  expiraCelula={expiraCelula}
+                  acoes={acoes}
+                />
               ))}
               <Text as="p" size="2" color="gray">
                 As publicações são verificadas a cada 6 horas; a captura por OAB ocorre a cada 24 horas. Atualizar esta lista não dispara uma consulta ao DJEN.
@@ -536,5 +520,59 @@ function Painel({ abas }: { abas?: ReactNode }) {
         </Dialog.Content>
       </Dialog.Root>
     </>
+  )
+}
+
+function TabelaMonitoramentos({
+  lista,
+  criterioCelula,
+  coletaCelula,
+  expiraCelula,
+  acoes,
+}: {
+  lista: Monitoramento[]
+  criterioCelula: (mon: Monitoramento) => ReactNode
+  coletaCelula: (mon: Monitoramento) => ReactNode
+  expiraCelula: (mon: Monitoramento) => ReactNode
+  acoes: (mon: Monitoramento) => ReactNode
+}) {
+  const [sorting, setSorting] = useState<SortingState>([{ id: 'expira', desc: false }])
+  const ordenados = useMemo(() => {
+    const regra = sorting[0]
+    if (!regra) return lista
+    const fator = regra.desc ? -1 : 1
+    return [...lista].sort((a, b) => {
+      if (regra.id === 'nome') return (a.criterio?.nome ?? '').localeCompare(b.criterio?.nome ?? '', 'pt-BR') * fator
+      if (regra.id === 'coleta') {
+        const va = a.verificacao?.ultimo_sucesso ?? a.verificacao?.ultima_tentativa ?? a.captura_oab?.ultimo_sucesso ?? a.captura_oab?.ultima_tentativa ?? ''
+        const vb = b.verificacao?.ultimo_sucesso ?? b.verificacao?.ultima_tentativa ?? b.captura_oab?.ultimo_sucesso ?? b.captura_oab?.ultima_tentativa ?? ''
+        return va.localeCompare(vb) * fator
+      }
+      if (regra.id === 'expira') return (a.expira_em ?? '').localeCompare(b.expira_em ?? '') * fator
+      return (a.criterio?.numero_processo ?? a.criterio?.numero_oab ?? '').localeCompare(b.criterio?.numero_processo ?? b.criterio?.numero_oab ?? '', 'pt-BR') * fator
+    })
+  }, [lista, sorting])
+
+  const colunas: ColunaTabela<Monitoramento>[] = [
+    { id: 'criterio', header: 'Critério', meta: { className: 'mon-col-criterio' } satisfies ColunaMeta, cell: ({ row }) => criterioCelula(row.original) },
+    { id: 'nome', header: 'Nome', cell: ({ row }) => row.original.criterio?.nome || <Text color="gray">—</Text> },
+    { id: 'coleta', header: 'Última verificação', meta: { className: 'mon-col-coleta', numerica: true } satisfies ColunaMeta, cell: ({ row }) => coletaCelula(row.original) },
+    { id: 'expira', header: 'Expira em', meta: { className: 'mon-col-expira', numerica: true } satisfies ColunaMeta, cell: ({ row }) => expiraCelula(row.original) },
+    { id: 'acoes', header: 'Ações', enableSorting: false, meta: { acoes: true, className: 'mon-col-acoes' } satisfies ColunaMeta, cell: ({ row }) => acoes(row.original) },
+  ]
+
+  return (
+    <TabelaDados
+      dados={ordenados}
+      colunas={colunas}
+      getRowId={m => m.id}
+      ariaLabel="Monitoramentos ativos"
+      className="mon-tabela"
+      sorting={sorting}
+      ordenacaoManual
+      onSortingChange={atualizador => setSorting(typeof atualizador === 'function' ? atualizador(sorting) : atualizador)}
+      atalhosTeclado={false}
+      dicaAtalhos={false}
+    />
   )
 }

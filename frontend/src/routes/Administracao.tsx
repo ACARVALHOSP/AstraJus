@@ -2,8 +2,8 @@ import { useAvisos } from '../Avisos'
 import { avisarDadosAlterados, requisitar, type OpcoesRequisicao } from '../api/rest'
 import CabecalhoPagina from '../CabecalhoPagina'
 import Carregamento from '../Carregamento'
-import TabelaResponsiva from '../TabelaResponsiva'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { SortingState } from '@tanstack/react-table'
 import { AlertTriangle } from 'lucide-react'
 import {
   AlertDialog,
@@ -23,6 +23,7 @@ import { useCliente } from '../api/ClienteContext'
 import { lerHash } from '../api/hash'
 import { AREAS, usePerfil } from '../api/PerfilContext'
 import { formatarMoeda } from '../utils/formatadores'
+import { TabelaDados, type ColunaMeta, type ColunaTabela } from '../tabela'
 import { NIVEIS, PERFIS, aplicarPerfil, grauPadrao, perfilDe, type Grau } from './administracao/perfis'
 import { descreverCampos, haQuanto, lerValorHora, listarEmFrase, resumoVinculos, rotuloAcao, type Vinculos } from './administracao/formatos'
 import IntegracoesAdmin from './administracao/IntegracoesAdmin'
@@ -291,33 +292,19 @@ export default function Administracao() {
             </div>
             <Button size="2" disabled={ocupado} onClick={() => abrirEditor(null)}>Criar usuário</Button>
           </div>
-          <div className="administracao__tabela" role="region" aria-label="Usuários cadastrados" tabIndex={0}><TabelaResponsiva principais={['Usuário', 'Nível de acesso', 'Status']}><table><caption>Usuários do sistema — {lista.length} resultado(s)</caption><thead><tr>{['Usuário', 'E-mail', 'Nível de acesso', 'Status', ...(tarifas ? ['Valor por hora'] : []), 'Ações'].map(t => <th scope="col" key={t}>{t}</th>)}</tr></thead><tbody>
-            {lista.map(u => {
-              const n = NIVEIS[u.nivel_acesso as keyof typeof NIVEIS]
-              const st = STATUS[u.status]
-              const pronto = n && u.nivel_acesso !== 'administrador' ? perfilDe(u.nivel_acesso, u.permissoes) : null
-              const personalizado = n && u.nivel_acesso !== 'administrador' && !pronto && Object.keys(u.permissoes ?? {}).length > 0
-              return (
-                <tr key={u.usuario_id}>
-                  <td>{u.nome_completo}{u.login === eu && <> <Badge color="blue" variant="soft">Você</Badge></>}<small title={data(u.ultimo_acesso_em)}>Último acesso: {haQuanto(u.ultimo_acesso_em)}</small>{u.login.toLowerCase() !== (u.email ?? '').toLowerCase() && <small>{u.login}</small>}</td>
-                  <td>{u.email || 'Não informado'}</td>
-                  <td><Badge color={n?.cor ?? 'gray'} variant="soft">{n?.rotulo ?? u.nivel_acesso}</Badge>{(pronto || personalizado) && <small>{pronto ? pronto.rotulo : 'Acesso personalizado'}</small>}</td>
-                  <td><Badge color={st?.cor ?? 'gray'} variant="soft">{st?.rotulo ?? u.status}</Badge></td>
-                  {tarifas && <td>{tarifas[u.login] !== undefined ? `${formatarMoeda(tarifas[u.login])}/h` : '—'}</td>}
-                  <td>
-                    <Flex gap="3" wrap="wrap">
-                      <Button size="1" variant="ghost" disabled={ocupado} onClick={() => abrirEditor(u)}>Editar<Text className="aj-sr-only"> {u.nome_completo}</Text></Button>
-                      <Button size="1" variant="ghost" disabled={ocupado || u.status !== 'ativo'} title={u.status !== 'ativo' ? 'Só usuários ativos recebem um novo token' : undefined}
-                        onClick={() => setAlvoToken({ login: u.login, nome: u.nome_completo, email: u.email, enviarEmail: Boolean(u.email) })}>Novo token<Text className="aj-sr-only"> de {u.nome_completo}</Text></Button>
-                      <Button size="1" variant="ghost" color="red" disabled={ocupado || u.login === eu} title={u.login === eu ? 'Você não pode apagar o próprio acesso' : undefined}
-                        onClick={() => void abrirApagar(u)}>Apagar<Text className="aj-sr-only"> {u.nome_completo}</Text></Button>
-                    </Flex>
-                  </td>
-                </tr>
-              )
-            })}
-            {!lista.length && <tr><td colSpan={tarifas ? 6 : 5}>Nenhum usuário encontrado.</td></tr>}
-          </tbody></table></TabelaResponsiva></div>
+          <div className="administracao__tabela" role="region" aria-label="Usuários cadastrados" tabIndex={0}>
+            {lista.length > 0 ? (
+              <TabelaUsuariosAdmin
+                lista={lista}
+                eu={eu}
+                tarifas={tarifas}
+                ocupado={ocupado}
+                onEditar={abrirEditor}
+                onNovoToken={u => setAlvoToken({ login: u.login, nome: u.nome_completo, email: u.email, enviarEmail: Boolean(u.email) })}
+                onApagar={u => { void abrirApagar(u) }}
+              />
+            ) : <Text size="2" color="gray">Nenhum usuário encontrado.</Text>}
+          </div>
         </Tabs.Content>
         <Tabs.Content value="integracoes">
           <IntegracoesAdmin token={sessao} />
@@ -352,7 +339,11 @@ export default function Administracao() {
           <Heading as="h2" size="4" mt="4">Histórico administrativo</Heading>
           <Text as="p" size="2" color="gray">Até 100 alterações de cadastro, com data e responsável.</Text>
           <Button size="2" disabled={ocupado} onClick={() => void executar(() => carregarHistorico(sessao))}>Atualizar histórico</Button>
-          <div className="administracao__tabela" role="region" aria-label="Histórico administrativo" tabIndex={0}><TabelaResponsiva principais={['Data', 'Usuário', 'Ação']}><table><thead><tr>{['Data', 'Responsável', 'Usuário', 'Ação', 'Campos alterados'].map(t => <th scope="col" key={t}>{t}</th>)}</tr></thead><tbody>{historico.map((h, i) => <tr key={i}><td>{data(h.ocorrido_em)}</td><td>{nomeDe(h.ator)}</td><td>{nomeDe(h.usuario)}</td><td>{rotuloAcao(h.acao)}</td><td>{descreverCampos(h.campos)}</td></tr>)}{!historico.length && <tr><td colSpan={5}>{falhaCarga('historico', 'Nenhuma alteração registrada.')}</td></tr>}</tbody></table></TabelaResponsiva></div>
+          <div className="administracao__tabela" role="region" aria-label="Histórico administrativo" tabIndex={0}>
+            {historico.length > 0
+              ? <TabelaHistoricoAdmin historico={historico} nomeDe={nomeDe} />
+              : <Text size="2" color="gray">{falhaCarga('historico', 'Nenhuma alteração registrada.')}</Text>}
+          </div>
         </Tabs.Content>
       </Tabs.Root>
       <section aria-label="Histórico de acessos">
@@ -360,9 +351,9 @@ export default function Administracao() {
         <Text as="p" size="2" color="gray">Últimos 100 registros de atividade autenticada. Até um registro por usuário por minuto, com retenção de 180 dias.</Text>
         <Button size="2" disabled={ocupado} onClick={() => void executar(() => carregarAcessos(sessao))}>Atualizar acessos</Button>
         <div className="administracao__tabela" role="region" aria-label="Acessos registrados" tabIndex={0}>
-          <TabelaResponsiva principais={['Data e hora', 'Usuário']}><table><thead><tr><th scope="col">Data e hora</th><th scope="col">Usuário</th></tr></thead>
-            <tbody>{acessos.map((a, i) => <tr key={i}><td>{data(a.ocorrido_em)}</td><td>{nomeDe(a.usuario)}</td></tr>)}{!acessos.length && <tr><td colSpan={2}>{falhaCarga('acessos', 'Nenhum acesso registrado.')}</td></tr>}</tbody>
-          </table></TabelaResponsiva>
+          {acessos.length > 0
+            ? <TabelaAcessosAdmin acessos={acessos} nomeDe={nomeDe} />
+            : <Text size="2" color="gray">{falhaCarga('acessos', 'Nenhum acesso registrado.')}</Text>}
         </div>
       </section>
     </>}
@@ -652,4 +643,187 @@ export default function Administracao() {
       </AlertDialog.Content>
     </AlertDialog.Root>
   </section>
+}
+
+function TabelaUsuariosAdmin({
+  lista,
+  eu,
+  tarifas,
+  ocupado,
+  onEditar,
+  onNovoToken,
+  onApagar,
+}: {
+  lista: Usuario[]
+  eu: string | null | undefined
+  tarifas: Record<string, number> | null
+  ocupado: boolean
+  onEditar: (u: Usuario) => void
+  onNovoToken: (u: Usuario) => void
+  onApagar: (u: Usuario) => void
+}) {
+  const [sorting, setSorting] = useState<SortingState>([{ id: 'nome', desc: false }])
+  const ordenados = useMemo(() => {
+    const regra = sorting[0]
+    if (!regra) return lista
+    const fator = regra.desc ? -1 : 1
+    return [...lista].sort((a, b) => {
+      if (regra.id === 'email') return (a.email ?? '').localeCompare(b.email ?? '', 'pt-BR') * fator
+      if (regra.id === 'nivel') return a.nivel_acesso.localeCompare(b.nivel_acesso, 'pt-BR') * fator
+      if (regra.id === 'status') return a.status.localeCompare(b.status, 'pt-BR') * fator
+      if (regra.id === 'valor') return ((tarifas?.[a.login] ?? -1) - (tarifas?.[b.login] ?? -1)) * fator
+      return a.nome_completo.localeCompare(b.nome_completo, 'pt-BR') * fator
+    })
+  }, [lista, sorting, tarifas])
+
+  const colunas: ColunaTabela<Usuario>[] = [
+    {
+      id: 'nome',
+      header: 'Usuário',
+      cell: ({ row }) => {
+        const u = row.original
+        return (
+          <>
+            {u.nome_completo}{u.login === eu && <> <Badge color="blue" variant="soft">Você</Badge></>}
+            <small title={data(u.ultimo_acesso_em)}>Último acesso: {haQuanto(u.ultimo_acesso_em)}</small>
+            {u.login.toLowerCase() !== (u.email ?? '').toLowerCase() && <small>{u.login}</small>}
+          </>
+        )
+      },
+    },
+    { id: 'email', header: 'E-mail', cell: ({ row }) => row.original.email || 'Não informado' },
+    {
+      id: 'nivel',
+      header: 'Nível de acesso',
+      cell: ({ row }) => {
+        const u = row.original
+        const n = NIVEIS[u.nivel_acesso as keyof typeof NIVEIS]
+        const pronto = n && u.nivel_acesso !== 'administrador' ? perfilDe(u.nivel_acesso, u.permissoes) : null
+        const personalizado = n && u.nivel_acesso !== 'administrador' && !pronto && Object.keys(u.permissoes ?? {}).length > 0
+        return (
+          <>
+            <Badge color={n?.cor ?? 'gray'} variant="soft">{n?.rotulo ?? u.nivel_acesso}</Badge>
+            {(pronto || personalizado) && <small>{pronto ? pronto.rotulo : 'Acesso personalizado'}</small>}
+          </>
+        )
+      },
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      cell: ({ row }) => {
+        const st = STATUS[row.original.status]
+        return <Badge color={st?.cor ?? 'gray'} variant="soft">{st?.rotulo ?? row.original.status}</Badge>
+      },
+    },
+    ...(tarifas ? [{
+      id: 'valor',
+      header: 'Valor por hora',
+      meta: { monetaria: true } satisfies ColunaMeta,
+      cell: ({ row }) => tarifas[row.original.login] !== undefined ? `${formatarMoeda(tarifas[row.original.login])}/h` : '—',
+    } satisfies ColunaTabela<Usuario>] : []),
+    {
+      id: 'acoes',
+      header: 'Ações',
+      enableSorting: false,
+      meta: { acoes: true } satisfies ColunaMeta,
+      cell: ({ row }) => {
+        const u = row.original
+        return (
+          <Flex gap="3" wrap="wrap" justify="end">
+            <Button size="1" variant="ghost" disabled={ocupado} onClick={() => onEditar(u)}>Editar<Text className="aj-sr-only"> {u.nome_completo}</Text></Button>
+            <Button size="1" variant="ghost" disabled={ocupado || u.status !== 'ativo'} title={u.status !== 'ativo' ? 'Só usuários ativos recebem um novo token' : undefined}
+              onClick={() => onNovoToken(u)}>Novo token<Text className="aj-sr-only"> de {u.nome_completo}</Text></Button>
+            <Button size="1" variant="ghost" color="red" disabled={ocupado || u.login === eu} title={u.login === eu ? 'Você não pode apagar o próprio acesso' : undefined}
+              onClick={() => onApagar(u)}>Apagar<Text className="aj-sr-only"> {u.nome_completo}</Text></Button>
+          </Flex>
+        )
+      },
+    },
+  ]
+
+  return (
+    <TabelaDados
+      dados={ordenados}
+      colunas={colunas}
+      getRowId={u => u.usuario_id}
+      ariaLabel={`Usuários do sistema — ${lista.length} resultado(s)`}
+      sorting={sorting}
+      ordenacaoManual
+      onSortingChange={atualizador => setSorting(typeof atualizador === 'function' ? atualizador(sorting) : atualizador)}
+      atalhosTeclado={false}
+      dicaAtalhos={false}
+    />
+  )
+}
+
+function TabelaHistoricoAdmin({ historico, nomeDe }: { historico: Historico[]; nomeDe: (login: string) => string }) {
+  const [sorting, setSorting] = useState<SortingState>([{ id: 'data', desc: true }])
+  const ordenados = useMemo(() => {
+    const lista = historico.map((h, i) => ({ h, _id: `${h.ocorrido_em}-${i}` }))
+    const regra = sorting[0]
+    if (!regra) return lista
+    const fator = regra.desc ? -1 : 1
+    return [...lista].sort((a, b) => {
+      if (regra.id === 'ator') return nomeDe(a.h.ator).localeCompare(nomeDe(b.h.ator), 'pt-BR') * fator
+      if (regra.id === 'usuario') return nomeDe(a.h.usuario).localeCompare(nomeDe(b.h.usuario), 'pt-BR') * fator
+      if (regra.id === 'acao') return rotuloAcao(a.h.acao).localeCompare(rotuloAcao(b.h.acao), 'pt-BR') * fator
+      return a.h.ocorrido_em.localeCompare(b.h.ocorrido_em) * fator
+    })
+  }, [historico, sorting, nomeDe])
+
+  const colunas: ColunaTabela<{ h: Historico; _id: string }>[] = [
+    { id: 'data', header: 'Data', meta: { numerica: true } satisfies ColunaMeta, cell: ({ row }) => data(row.original.h.ocorrido_em) },
+    { id: 'ator', header: 'Responsável', cell: ({ row }) => nomeDe(row.original.h.ator) },
+    { id: 'usuario', header: 'Usuário', cell: ({ row }) => nomeDe(row.original.h.usuario) },
+    { id: 'acao', header: 'Ação', cell: ({ row }) => rotuloAcao(row.original.h.acao) },
+    { id: 'campos', header: 'Campos alterados', enableSorting: false, cell: ({ row }) => descreverCampos(row.original.h.campos) },
+  ]
+
+  return (
+    <TabelaDados
+      dados={ordenados}
+      colunas={colunas}
+      getRowId={r => r._id}
+      ariaLabel="Histórico administrativo"
+      sorting={sorting}
+      ordenacaoManual
+      onSortingChange={atualizador => setSorting(typeof atualizador === 'function' ? atualizador(sorting) : atualizador)}
+      atalhosTeclado={false}
+      dicaAtalhos={false}
+    />
+  )
+}
+
+function TabelaAcessosAdmin({ acessos, nomeDe }: { acessos: Array<{ ocorrido_em: string; usuario: string }>; nomeDe: (login: string) => string }) {
+  const [sorting, setSorting] = useState<SortingState>([{ id: 'data', desc: true }])
+  const ordenados = useMemo(() => {
+    const lista = acessos.map((a, i) => ({ a, _id: `${a.ocorrido_em}-${i}` }))
+    const regra = sorting[0]
+    if (!regra) return lista
+    const fator = regra.desc ? -1 : 1
+    return [...lista].sort((a, b) => {
+      if (regra.id === 'usuario') return nomeDe(a.a.usuario).localeCompare(nomeDe(b.a.usuario), 'pt-BR') * fator
+      return a.a.ocorrido_em.localeCompare(b.a.ocorrido_em) * fator
+    })
+  }, [acessos, sorting, nomeDe])
+
+  const colunas: ColunaTabela<{ a: { ocorrido_em: string; usuario: string }; _id: string }>[] = [
+    { id: 'data', header: 'Data e hora', meta: { numerica: true } satisfies ColunaMeta, cell: ({ row }) => data(row.original.a.ocorrido_em) },
+    { id: 'usuario', header: 'Usuário', cell: ({ row }) => nomeDe(row.original.a.usuario) },
+  ]
+
+  return (
+    <TabelaDados
+      dados={ordenados}
+      colunas={colunas}
+      getRowId={r => r._id}
+      ariaLabel="Acessos registrados"
+      sorting={sorting}
+      ordenacaoManual
+      onSortingChange={atualizador => setSorting(typeof atualizador === 'function' ? atualizador(sorting) : atualizador)}
+      atalhosTeclado={false}
+      dicaAtalhos={false}
+    />
+  )
 }

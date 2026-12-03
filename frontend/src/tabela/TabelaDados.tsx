@@ -67,6 +67,7 @@ export function TabelaDados<T extends RowData>({
   rowClassName,
   grupoDe,
   renderCabecalhoGrupo,
+  renderLinhaExpandida,
   dicaAtalhos = true,
   rodapeEsquerda,
 }: {
@@ -94,6 +95,8 @@ export function TabelaDados<T extends RowData>({
   /** Agrupamento visual opcional (ex.: Atrasadas / Hoje / Semana em Atividades). */
   grupoDe?: (item: T) => string | null
   renderCabecalhoGrupo?: (grupo: string, quantidade: number) => ReactNode
+  /** Conteúdo opcional exibido em linha expandida abaixo do registro. */
+  renderLinhaExpandida?: (item: T, rowId: string) => ReactNode
   dicaAtalhos?: boolean
   rodapeEsquerda?: ReactNode
 }) {
@@ -217,37 +220,45 @@ export function TabelaDados<T extends RowData>({
       extraClass ?? '',
     ].filter(Boolean).join(' ') || undefined
 
+    const expandido = renderLinhaExpandida?.(row.original, row.id)
+
     return (
-      <tr
-        key={row.id}
-        data-row-id={row.id}
-        className={classes}
-        onClick={(e) => {
-          if (!onRowClick) return
-          const alvo = e.target as HTMLElement
-          if (alvo.closest('button, a, input, [role="checkbox"], [role="menuitem"], [data-sem-clique-linha="1"]')) return
-          onRowClick(row.original, row.id)
-        }}
-      >
-        {row.getVisibleCells().map(cell => {
-          const meta = (cell.column.columnDef.meta ?? {}) as ColunaMeta
-          const tdClass = [
-            meta.className,
-            meta.controle ? 'td-col-controle' : '',
-            meta.acoes ? 'td-col-acoes' : '',
-            meta.monetaria ? 'td-col-numero td-col-valor' : meta.numerica ? 'td-col-numero' : '',
-          ].filter(Boolean).join(' ') || undefined
+      <Fragment key={row.id}>
+        <tr
+          data-row-id={row.id}
+          className={classes}
+          onClick={(e) => {
+            if (!onRowClick) return
+            const alvo = e.target as HTMLElement
+            if (alvo.closest('button, a, input, [role="checkbox"], [role="menuitem"], [data-sem-clique-linha="1"]')) return
+            onRowClick(row.original, row.id)
+          }}
+        >
+          {row.getVisibleCells().map(cell => {
+            const meta = (cell.column.columnDef.meta ?? {}) as ColunaMeta
+            const tdClass = [
+              meta.className,
+              meta.controle ? 'td-col-controle' : '',
+              meta.acoes ? 'td-col-acoes' : '',
+              meta.monetaria ? 'td-col-numero td-col-valor' : meta.numerica ? 'td-col-numero' : '',
+            ].filter(Boolean).join(' ') || undefined
 
-          const limitar = !meta.controle && !meta.acoes && !meta.numerica && !meta.monetaria
-          const conteudo = flexRender(cell.column.columnDef.cell, cell.getContext())
+            const limitar = !meta.controle && !meta.acoes && !meta.numerica && !meta.monetaria
+            const conteudo = flexRender(cell.column.columnDef.cell, cell.getContext())
 
-          return (
-            <td key={cell.id} className={tdClass} data-sem-clique-linha={meta.controle || meta.acoes ? '1' : undefined}>
-              {limitar ? <CelulaLimitada>{conteudo}</CelulaLimitada> : conteudo}
-            </td>
-          )
-        })}
-      </tr>
+            return (
+              <td key={cell.id} className={tdClass} data-sem-clique-linha={meta.controle || meta.acoes ? '1' : undefined}>
+                {limitar ? <CelulaLimitada>{conteudo}</CelulaLimitada> : conteudo}
+              </td>
+            )
+          })}
+        </tr>
+        {expandido && (
+          <tr className="td-linha-expandida">
+            <td colSpan={totalColunasVisiveis}>{expandido}</td>
+          </tr>
+        )}
+      </Fragment>
     )
   }
 

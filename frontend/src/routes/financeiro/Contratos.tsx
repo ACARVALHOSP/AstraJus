@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import type { SortingState } from '@tanstack/react-table'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, FilePlus2, Info } from 'lucide-react'
 import {
-  AlertDialog, Badge, Button, Callout, Dialog, Flex, Heading, Progress, Select, Switch, Table, Text, TextField,
+  AlertDialog, Badge, Button, Callout, Dialog, Flex, Heading, Progress, Select, Switch, Text, TextField,
 } from '@radix-ui/themes'
 import CabecalhoPagina from '../../CabecalhoPagina'
 import Carregamento from '../../Carregamento'
@@ -13,6 +14,7 @@ import { useCasos, useClientes, useNomePessoa } from '../../api/consultas'
 import { ErroMCP } from '../../api/mcpClient'
 import { buscarJson, enviarJson } from '../../api/rest'
 import { formatarDataSimples, formatarMoeda, formatarNomeExibicao, hojeIso } from '../../utils/formatadores'
+import { TabelaDados, type ColunaMeta, type ColunaTabela } from '../../tabela'
 import {
   COR_SITUACAO_CONTRATO, ROTULO_SITUACAO_CONTRATO, situacaoParcela,
   type Contrato, type SituacaoContrato,
@@ -172,59 +174,13 @@ export default function Contratos({ abas, novo, onNovoConsumido }: {
       )}
 
       {!carregando && filtrados.length > 0 && (
-        <Table.Root variant="surface">
-          <Table.Header>
-            <Table.Row>
-              <Table.ColumnHeaderCell>Contrato</Table.ColumnHeaderCell>
-              <Table.ColumnHeaderCell>Cliente</Table.ColumnHeaderCell>
-              <Table.ColumnHeaderCell>Processo</Table.ColumnHeaderCell>
-              <Table.ColumnHeaderCell justify="end">Valor total</Table.ColumnHeaderCell>
-              <Table.ColumnHeaderCell>Pago / Em aberto</Table.ColumnHeaderCell>
-              <Table.ColumnHeaderCell>Situação</Table.ColumnHeaderCell>
-            </Table.Row>
-          </Table.Header>
-          <Table.Body>
-            {filtrados.map(c => {
-              const resumo = detalhes.get(c.id)?.resumo
-              return (
-                <Table.Row
-                  key={c.id}
-                  tabIndex={0}
-                  aria-label={`Abrir contrato ${c.titulo}`}
-                  style={{ cursor: 'pointer' }}
-                  onClick={() => setSelecionado(c.id)}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault()
-                      setSelecionado(c.id)
-                    }
-                  }}
-                >
-                  <Table.RowHeaderCell>
-                    <Text size="2" weight="medium">{c.titulo}</Text>
-                    {c.entrada > 0 && <Text as="div" size="1" color="gray">Entrada de {formatarMoeda(c.entrada)}</Text>}
-                  </Table.RowHeaderCell>
-                  <Table.Cell>{nomeCliente(c.cliente_id)}</Table.Cell>
-                  <Table.Cell>{c.caso_id ? tituloCaso(c.caso_id) : 'Sem processo'}</Table.Cell>
-                  <Table.Cell justify="end">{formatarMoeda(c.valor_total)}</Table.Cell>
-                  <Table.Cell>
-                    {c.situacao === 'vigente' && resumo
-                      ? (
-                        <>
-                          <Text size="2" className="fin-receita">{formatarMoeda(resumo.pago)}</Text>
-                          <Text as="div" size="1" color="gray">{formatarMoeda(resumo.em_aberto)} em aberto</Text>
-                        </>
-                      )
-                      : <Text size="1" color="gray">—</Text>}
-                  </Table.Cell>
-                  <Table.Cell>
-                    <Badge color={COR_SITUACAO_CONTRATO[c.situacao]} variant="soft">{ROTULO_SITUACAO_CONTRATO[c.situacao]}</Badge>
-                  </Table.Cell>
-                </Table.Row>
-              )
-            })}
-          </Table.Body>
-        </Table.Root>
+        <TabelaContratos
+          contratos={filtrados}
+          detalhes={detalhes}
+          nomeCliente={nomeCliente}
+          tituloCaso={tituloCaso}
+          onAbrir={setSelecionado}
+        />
       )}
 
       {selecionado && (
@@ -391,33 +347,7 @@ function DetalheContrato({ id, onFechar, onEditar }: {
                 <Heading as="h4" size="2" mb="2">Parcelas</Heading>
                 {contrato.parcelas_lancamentos?.length
                   ? (
-                    <Table.Root variant="surface" size="1">
-                      <Table.Header>
-                        <Table.Row>
-                          <Table.ColumnHeaderCell>Vencimento</Table.ColumnHeaderCell>
-                          <Table.ColumnHeaderCell>Descrição</Table.ColumnHeaderCell>
-                          <Table.ColumnHeaderCell justify="end">Valor</Table.ColumnHeaderCell>
-                          <Table.ColumnHeaderCell>Situação</Table.ColumnHeaderCell>
-                        </Table.Row>
-                      </Table.Header>
-                      <Table.Body>
-                        {contrato.parcelas_lancamentos.map(l => {
-                          const s = situacaoParcela(l, hoje)
-                          return (
-                            <Table.Row key={l.id}>
-                              <Table.Cell>{formatarDataSimples(l.vencimento)}</Table.Cell>
-                              <Table.Cell>{l.descricao}</Table.Cell>
-                              <Table.Cell justify="end">{formatarMoeda(l.valor)}</Table.Cell>
-                              <Table.Cell>
-                                <Badge color={s === 'paga' ? 'green' : s === 'vencida' ? 'red' : 'gray'} variant="soft">
-                                  {s === 'paga' ? 'Paga' : s === 'vencida' ? 'Vencida' : 'Em aberto'}
-                                </Badge>
-                              </Table.Cell>
-                            </Table.Row>
-                          )
-                        })}
-                      </Table.Body>
-                    </Table.Root>
+                    <TabelaParcelasContrato parcelas={contrato.parcelas_lancamentos} hoje={hoje} />
                   )
                   : (
                     <Text size="2" color="gray">
@@ -495,5 +425,139 @@ function DetalheContrato({ id, onFechar, onEditar }: {
         </AlertDialog.Content>
       </AlertDialog.Root>
     </>
+  )
+}
+
+function TabelaContratos({
+  contratos,
+  detalhes,
+  nomeCliente,
+  tituloCaso,
+  onAbrir,
+}: {
+  contratos: Contrato[]
+  detalhes: Map<string, Contrato>
+  nomeCliente: (id: string) => string
+  tituloCaso: (id: string) => string
+  onAbrir: (id: string) => void
+}) {
+  const [sorting, setSorting] = useState<SortingState>([{ id: 'titulo', desc: false }])
+  const ordenados = useMemo(() => {
+    const regra = sorting[0]
+    if (!regra) return contratos
+    const fator = regra.desc ? -1 : 1
+    return [...contratos].sort((a, b) => {
+      if (regra.id === 'cliente') return nomeCliente(a.cliente_id).localeCompare(nomeCliente(b.cliente_id), 'pt-BR') * fator
+      if (regra.id === 'processo') return (a.caso_id ? tituloCaso(a.caso_id) : '').localeCompare(b.caso_id ? tituloCaso(b.caso_id) : '', 'pt-BR') * fator
+      if (regra.id === 'valor') return ((a.valor_total ?? 0) - (b.valor_total ?? 0)) * fator
+      if (regra.id === 'situacao') return a.situacao.localeCompare(b.situacao, 'pt-BR') * fator
+      return a.titulo.localeCompare(b.titulo, 'pt-BR') * fator
+    })
+  }, [contratos, sorting, nomeCliente, tituloCaso])
+
+  const colunas: ColunaTabela<Contrato>[] = [
+    {
+      id: 'titulo',
+      header: 'Contrato',
+      cell: ({ row }) => (
+        <>
+          <Text size="2" weight="medium">{row.original.titulo}</Text>
+          {row.original.entrada > 0 && <Text as="div" size="1" color="gray">Entrada de {formatarMoeda(row.original.entrada)}</Text>}
+        </>
+      ),
+    },
+    { id: 'cliente', header: 'Cliente', cell: ({ row }) => nomeCliente(row.original.cliente_id) },
+    { id: 'processo', header: 'Processo', cell: ({ row }) => row.original.caso_id ? tituloCaso(row.original.caso_id) : 'Sem processo' },
+    { id: 'valor', header: 'Valor total', meta: { monetaria: true } satisfies ColunaMeta, cell: ({ row }) => formatarMoeda(row.original.valor_total) },
+    {
+      id: 'resumo',
+      header: 'Pago / Em aberto',
+      enableSorting: false,
+      cell: ({ row }) => {
+        const c = row.original
+        const resumo = detalhes.get(c.id)?.resumo
+        return c.situacao === 'vigente' && resumo
+          ? (
+            <>
+              <Text size="2" className="fin-receita aj-moeda">{formatarMoeda(resumo.pago)}</Text>
+              <Text as="div" size="1" color="gray" className="aj-moeda">{formatarMoeda(resumo.em_aberto)} em aberto</Text>
+            </>
+          )
+          : <Text size="1" color="gray">—</Text>
+      },
+    },
+    {
+      id: 'situacao',
+      header: 'Situação',
+      cell: ({ row }) => <Badge color={COR_SITUACAO_CONTRATO[row.original.situacao]} variant="soft">{ROTULO_SITUACAO_CONTRATO[row.original.situacao]}</Badge>,
+    },
+  ]
+
+  return (
+    <TabelaDados
+      dados={ordenados}
+      colunas={colunas}
+      getRowId={c => c.id}
+      ariaLabel="Contratos de honorários"
+      sorting={sorting}
+      ordenacaoManual
+      onSortingChange={atualizador => setSorting(typeof atualizador === 'function' ? atualizador(sorting) : atualizador)}
+      onRowClick={(_, id) => onAbrir(id)}
+      atalhosTeclado={false}
+      dicaAtalhos={false}
+    />
+  )
+}
+
+function TabelaParcelasContrato({
+  parcelas,
+  hoje,
+}: {
+  parcelas: NonNullable<Contrato['parcelas_lancamentos']>
+  hoje: string
+}) {
+  const [sorting, setSorting] = useState<SortingState>([{ id: 'vencimento', desc: false }])
+  const ordenadas = useMemo(() => {
+    const regra = sorting[0]
+    if (!regra) return parcelas
+    const fator = regra.desc ? -1 : 1
+    return [...parcelas].sort((a, b) => {
+      if (regra.id === 'valor') return ((a.valor ?? 0) - (b.valor ?? 0)) * fator
+      if (regra.id === 'descricao') return (a.descricao ?? '').localeCompare(b.descricao ?? '', 'pt-BR') * fator
+      if (regra.id === 'situacao') return situacaoParcela(a, hoje).localeCompare(situacaoParcela(b, hoje)) * fator
+      return (a.vencimento ?? '').localeCompare(b.vencimento ?? '') * fator
+    })
+  }, [parcelas, sorting, hoje])
+
+  const colunas: ColunaTabela<NonNullable<Contrato['parcelas_lancamentos']>[number]>[] = [
+    { id: 'vencimento', header: 'Vencimento', meta: { numerica: true } satisfies ColunaMeta, cell: ({ row }) => formatarDataSimples(row.original.vencimento) },
+    { id: 'descricao', header: 'Descrição', cell: ({ row }) => row.original.descricao },
+    { id: 'valor', header: 'Valor', meta: { monetaria: true } satisfies ColunaMeta, cell: ({ row }) => formatarMoeda(row.original.valor) },
+    {
+      id: 'situacao',
+      header: 'Situação',
+      cell: ({ row }) => {
+        const s = situacaoParcela(row.original, hoje)
+        return (
+          <Badge color={s === 'paga' ? 'green' : s === 'vencida' ? 'red' : 'gray'} variant="soft">
+            {s === 'paga' ? 'Paga' : s === 'vencida' ? 'Vencida' : 'Em aberto'}
+          </Badge>
+        )
+      },
+    },
+  ]
+
+  return (
+    <TabelaDados
+      dados={ordenadas}
+      colunas={colunas}
+      getRowId={l => l.id}
+      ariaLabel="Parcelas do contrato"
+      sorting={sorting}
+      ordenacaoManual
+      onSortingChange={atualizador => setSorting(typeof atualizador === 'function' ? atualizador(sorting) : atualizador)}
+      atalhosTeclado={false}
+      dicaAtalhos={false}
+    />
   )
 }

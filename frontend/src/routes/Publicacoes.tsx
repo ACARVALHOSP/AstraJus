@@ -1,11 +1,11 @@
 import CampoData from '../CampoData'
 import CabecalhoPagina from '../CabecalhoPagina'
-import TabelaResponsiva from '../TabelaResponsiva'
 import TextoTabela from '../TextoTabela'
 import Carregamento from '../Carregamento'
-import { useEffect, useState, type FormEvent } from 'react'
-import { AlertTriangle, Info } from 'lucide-react'
-import { Button, Callout, Flex, Select, Text, TextField } from '@radix-ui/themes'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import type { SortingState } from '@tanstack/react-table'
+import { AlertTriangle, ChevronDown, ChevronRight, Info } from 'lucide-react'
+import { Button, Callout, Flex, IconButton, Select, Text, TextField } from '@radix-ui/themes'
 import { useCliente } from '../api/ClienteContext'
 import { useNavegacao } from '../api/NavegacaoContext'
 import { ErroMCP } from '../api/mcpClient'
@@ -13,6 +13,7 @@ import { TRIBUNAIS } from '../api/tribunais'
 import { interpretarConsulta } from '../utils/consultaDjen'
 import { formatarDataSimples, formatarNumeroCNJ } from '../utils/formatadores'
 import { adicionarHistorico } from '../utils/listasRapidas'
+import { TabelaDados, type ColunaMeta, type ColunaTabela } from '../tabela'
 import CartaoPublicacao, { type ItemPublicacao } from './publicacoes/CartaoPublicacao'
 
 type ArgsBusca = {
@@ -236,54 +237,62 @@ export default function Publicacoes() {
 }
 
 function TabelaPublicacoes({ itens }: { itens: ItemPublicacao[] }) {
+  const [sorting, setSorting] = useState<SortingState>([{ id: 'data', desc: true }])
+  const [expandidas, setExpandidas] = useState<Set<string>>(new Set())
+
+  const idDe = (item: ItemPublicacao, idx: number) => String(item.hash ?? `${item.numeroprocessocommascara ?? ''}-${idx}`)
+  const ordenados = useMemo(() => {
+    const lista = itens.map((item, idx) => ({ item, _id: idDe(item, idx) }))
+    const regra = sorting[0]
+    if (!regra) return lista
+    const fator = regra.desc ? -1 : 1
+    return [...lista].sort((a, b) => {
+      if (regra.id === 'tribunal') return (a.item.siglaTribunal ?? '').localeCompare(b.item.siglaTribunal ?? '', 'pt-BR') * fator
+      if (regra.id === 'tipo') return (a.item.tipoComunicacao ?? '').localeCompare(b.item.tipoComunicacao ?? '', 'pt-BR') * fator
+      if (regra.id === 'classe') return (a.item.nomeClasse ?? '').localeCompare(b.item.nomeClasse ?? '', 'pt-BR') * fator
+      if (regra.id === 'processo') return (a.item.numeroprocessocommascara ?? '').localeCompare(b.item.numeroprocessocommascara ?? '', 'pt-BR') * fator
+      return (a.item.data_disponibilizacao ?? '').localeCompare(b.item.data_disponibilizacao ?? '') * fator
+    })
+  }, [itens, sorting])
+
   if (itens.length === 0) return null
 
-  return (
-    <TabelaResponsiva principais={['Processo']}>
-      <table aria-label="Publicações encontradas">
-        <thead>
-          <tr>
-            <th aria-label="Expandir" />
-            <th>Tribunal</th>
-            <th>Tipo</th>
-            <th>Classe</th>
-            <th>Processo</th>
-            <th>Disponibilizado em</th>
-          </tr>
-        </thead>
-        <tbody>
-          {itens.map((item, i) => (
-            <LinhaPublicacao key={item.hash ?? i} item={item} />
-          ))}
-        </tbody>
-      </table>
-    </TabelaResponsiva>
-  )
-}
+  const alternar = (id: string) => setExpandidas(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
 
-function LinhaPublicacao({ item }: { item: ItemPublicacao }) {
-  const [expandida, setExpandida] = useState(false)
+  const colunas: ColunaTabela<{ item: ItemPublicacao; _id: string }>[] = [
+    {
+      id: '__exp__',
+      enableSorting: false,
+      header: () => <span className="aj-sr-only">Expandir</span>,
+      meta: { controle: true } satisfies ColunaMeta,
+      cell: ({ row }) => {
+        const aberta = expandidas.has(row.original._id)
+        return (
+          <IconButton variant="ghost" size="1" onClick={() => alternar(row.original._id)} aria-expanded={aberta} aria-label={aberta ? 'Recolher' : 'Expandir'}>
+            {aberta ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+          </IconButton>
+        )
+      },
+    },
+    { id: 'tribunal', header: 'Tribunal', cell: ({ row }) => row.original.item.siglaTribunal ?? '?' },
+    { id: 'tipo', header: 'Tipo', cell: ({ row }) => <TextoTabela texto={row.original.item.tipoComunicacao ?? '—'} /> },
+    { id: 'classe', header: 'Classe', cell: ({ row }) => <TextoTabela texto={row.original.item.nomeClasse ?? 'Classe não informada'} /> },
+    { id: 'processo', header: 'Processo', meta: { numerica: true } satisfies ColunaMeta, cell: ({ row }) => <span className="aj-cnj">{row.original.item.numeroprocessocommascara ?? 'não informado'}</span> },
+    { id: 'data', header: 'Disponibilizado em', meta: { numerica: true } satisfies ColunaMeta, cell: ({ row }) => formatarDataSimples(row.original.item.data_disponibilizacao) || '—' },
+  ]
+
   return (
-    <>
-      <tr>
-        <td>
-          <Button variant="ghost" size="1" onClick={() => setExpandida((v) => !v)} aria-expanded={expandida} aria-label={expandida ? 'Recolher' : 'Expandir'}>
-            {expandida ? '▾' : '▸'}
-          </Button>
-        </td>
-        <td>{item.siglaTribunal ?? '?'}</td>
-        <td><TextoTabela texto={item.tipoComunicacao ?? '—'} /></td>
-        <td><TextoTabela texto={item.nomeClasse ?? 'Classe não informada'} /></td>
-        <td>{item.numeroprocessocommascara ?? 'não informado'}</td>
-        <td>{formatarDataSimples(item.data_disponibilizacao) || '—'}</td>
-      </tr>
-      {expandida && (
-        <tr>
-          <td colSpan={6}>
-            <CartaoPublicacao item={item} />
-          </td>
-        </tr>
-      )}
-    </>
+    <TabelaDados
+      dados={ordenados}
+      colunas={colunas}
+      getRowId={r => r._id}
+      ariaLabel="Publicações encontradas"
+      sorting={sorting}
+      ordenacaoManual
+      onSortingChange={atualizador => setSorting(typeof atualizador === 'function' ? atualizador(sorting) : atualizador)}
+      atalhosTeclado={false}
+      dicaAtalhos={false}
+      renderLinhaExpandida={r => expandidas.has(r._id) ? <CartaoPublicacao item={r.item} /> : null}
+    />
   )
 }

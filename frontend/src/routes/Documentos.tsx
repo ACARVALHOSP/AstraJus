@@ -1,6 +1,7 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
+import type { SortingState } from '@tanstack/react-table'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertDialog, Badge, Box, Button, Callout, Checkbox, Dialog, Flex, Select, Table, Text, TextArea, TextField } from '@radix-ui/themes'
+import { AlertDialog, Badge, Box, Button, Callout, Checkbox, Dialog, Flex, Select, Text, TextArea, TextField } from '@radix-ui/themes'
 import { AlertTriangle, Download, FilePlus, RefreshCw, Send, Trash2, Upload } from 'lucide-react'
 import { useAvisos } from '../Avisos'
 import CabecalhoPagina from '../CabecalhoPagina'
@@ -11,6 +12,7 @@ import { ErroMCP } from '../api/mcpClient'
 import { usePerfil } from '../api/PerfilContext'
 import { buscarJson, enviarJson, requisitar } from '../api/rest'
 import { formatarDataSimples } from '../utils/formatadores'
+import { TabelaDados, type ColunaMeta, type ColunaTabela } from '../tabela'
 import './home/home-radix.css'
 
 type Variavel = { chave: string; rotulo: string; origem: string }
@@ -109,6 +111,88 @@ export default function Documentos() {
     } catch (e) { avisar({ texto: mensagem(e, 'Não foi possível excluir o modelo.'), tipo: 'erro' }) }
   }
 
+  const [ordemModelos, setOrdemModelos] = useState<SortingState>([{ id: 'nome', desc: false }])
+  const [ordemDocs, setOrdemDocs] = useState<SortingState>([{ id: 'criado_em', desc: true }])
+
+  const modelosOrdenados = useMemo(() => {
+    const lista = modelos.data ?? []
+    const regra = ordemModelos[0]
+    if (!regra) return lista
+    const fator = regra.desc ? -1 : 1
+    return [...lista].sort((a, b) => {
+      if (regra.id === 'tipo') return (TIPOS[a.tipo] ?? a.tipo).localeCompare(TIPOS[b.tipo] ?? b.tipo, 'pt-BR') * fator
+      if (regra.id === 'campos') return (a.variaveis.length - b.variaveis.length) * fator
+      return a.nome.localeCompare(b.nome, 'pt-BR') * fator
+    })
+  }, [modelos.data, ordemModelos])
+
+  const docsOrdenados = useMemo(() => {
+    const lista = documentos.data ?? []
+    const regra = ordemDocs[0]
+    if (!regra) return lista
+    const fator = regra.desc ? -1 : 1
+    return [...lista].sort((a, b) => {
+      if (regra.id === 'nome') return a.nome.localeCompare(b.nome, 'pt-BR') * fator
+      if (regra.id === 'contato') return nomeContato(a.cliente_id).localeCompare(nomeContato(b.cliente_id), 'pt-BR') * fator
+      if (regra.id === 'status') return a.status.localeCompare(b.status, 'pt-BR') * fator
+      return a.criado_em.localeCompare(b.criado_em) * fator
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [documentos.data, ordemDocs, contatos.data])
+
+  const colunasModelos: ColunaTabela<Modelo>[] = [
+    { id: 'nome', header: 'Modelo', cell: ({ row }) => <Text weight="medium">{row.original.nome}</Text> },
+    { id: 'tipo', header: 'Tipo', cell: ({ row }) => TIPOS[row.original.tipo] ?? row.original.tipo },
+    { id: 'campos', header: 'Campos', meta: { numerica: true } satisfies ColunaMeta, cell: ({ row }) => <Text size="1" color="gray">{row.original.variaveis.length} campos</Text> },
+    {
+      id: 'acoes',
+      header: '',
+      enableSorting: false,
+      meta: { acoes: true } satisfies ColunaMeta,
+      cell: ({ row }) => administrador ? <Button size="1" variant="ghost" color="red" aria-label={`Excluir ${row.original.nome}`} onClick={() => void excluirModelo(row.original)}><Trash2 size={14} /></Button> : null,
+    },
+  ]
+
+  const colunasDocs: ColunaTabela<Documento>[] = [
+    { id: 'nome', header: 'Documento', cell: ({ row }) => <Text weight="medium">{row.original.nome}</Text> },
+    { id: 'contato', header: 'Contato', cell: ({ row }) => nomeContato(row.original.cliente_id) || '—' },
+    {
+      id: 'status',
+      header: 'Situação',
+      cell: ({ row }) => {
+        const d = row.original
+        return (
+          <>
+            <Badge color={STATUS[d.status].cor}>{STATUS[d.status].rotulo}</Badge>
+            {d.status === 'enviado' && d.signatarios.length > 0 && <Text as="div" size="1" color="gray">{d.signatarios.filter(s => s.status === 'signed').length}/{d.signatarios.length} assinaram</Text>}
+            {d.status === 'enviado' && d.visualizado_em && <Text as="div" size="1" color="gray">Visualizado</Text>}
+            {d.status === 'enviado' && d.alerta && <Badge color="amber">{d.alerta === 'email_devolvido' ? 'E-mail devolvido' : 'Prazo acabando'}</Badge>}
+          </>
+        )
+      },
+    },
+    { id: 'criado_em', header: 'Criado em', meta: { numerica: true } satisfies ColunaMeta, cell: ({ row }) => formatarDataSimples(row.original.criado_em.slice(0, 10)) },
+    {
+      id: 'acoes',
+      header: '',
+      enableSorting: false,
+      meta: { acoes: true } satisfies ColunaMeta,
+      cell: ({ row }) => {
+        const d = row.original
+        return (
+          <Flex gap="2" justify="end" wrap="wrap">
+            {d.tem_pdf && <Button size="1" variant="soft" color="gray" onClick={() => void baixar(d, 'pdf')}><Download size={13} aria-hidden="true" />PDF</Button>}
+            <Button size="1" variant="soft" color="gray" onClick={() => void baixar(d, 'docx')}><Download size={13} aria-hidden="true" />DOCX</Button>
+            {d.tem_assinado && <Button size="1" variant="soft" color="green" onClick={() => void baixar(d, 'assinado')}><Download size={13} aria-hidden="true" />Assinado</Button>}
+            {d.status === 'gerado' && d.tem_pdf && catalogo.data?.zapsign && <Button size="1" onClick={() => setEnviando(d)}><Send size={13} aria-hidden="true" />Enviar para assinatura</Button>}
+            {d.status === 'enviado' && <Button size="1" variant="soft" loading={ocupado === d.id} onClick={() => void atualizar(d)}><RefreshCw size={13} aria-hidden="true" />Atualizar</Button>}
+            <Button size="1" variant="soft" color="red" aria-label={`Excluir ${d.nome}`} onClick={() => setParaExcluir(d)}><Trash2 size={13} aria-hidden="true" />Excluir</Button>
+          </Flex>
+        )
+      },
+    },
+  ]
+
   return (
     <div className="home">
       <CabecalhoPagina
@@ -130,53 +214,36 @@ export default function Documentos() {
       {modelos.isLoading ? <Carregamento tipo="detalhe" descricao="Carregando modelos…" /> : !modelos.data?.length ? (
         <Text as="p" size="2" color="gray" mb="5">Nenhum modelo ainda.{administrador ? ' Envie um DOCX com campos como {{cliente_nome}} e {{poderes}}.' : ' Peça a um administrador para enviar os modelos.'}</Text>
       ) : (
-        <Table.Root variant="surface" mb="5">
-          <Table.Header><Table.Row><Table.ColumnHeaderCell>Modelo</Table.ColumnHeaderCell><Table.ColumnHeaderCell>Tipo</Table.ColumnHeaderCell><Table.ColumnHeaderCell>Campos</Table.ColumnHeaderCell><Table.ColumnHeaderCell /></Table.Row></Table.Header>
-          <Table.Body>
-            {modelos.data.map(m => (
-              <Table.Row key={m.id}>
-                <Table.RowHeaderCell>{m.nome}</Table.RowHeaderCell>
-                <Table.Cell>{TIPOS[m.tipo] ?? m.tipo}</Table.Cell>
-                <Table.Cell><Text size="1" color="gray">{m.variaveis.length} campos</Text></Table.Cell>
-                <Table.Cell justify="end">{administrador && <Button size="1" variant="ghost" color="red" aria-label={`Excluir ${m.nome}`} onClick={() => void excluirModelo(m)}><Trash2 size={14} /></Button>}</Table.Cell>
-              </Table.Row>
-            ))}
-          </Table.Body>
-        </Table.Root>
+        <Box mb="5">
+          <TabelaDados
+            dados={modelosOrdenados}
+            colunas={colunasModelos}
+            getRowId={m => String(m.id)}
+            ariaLabel="Modelos de documentos"
+            sorting={ordemModelos}
+            ordenacaoManual
+            onSortingChange={atualizador => setOrdemModelos(typeof atualizador === 'function' ? atualizador(ordemModelos) : atualizador)}
+            atalhosTeclado={false}
+            dicaAtalhos={false}
+          />
+        </Box>
       )}
 
       <Text as="p" size="3" weight="bold" mb="2">Documentos gerados</Text>
       {documentos.isLoading ? <Carregamento tipo="detalhe" descricao="Carregando documentos…" /> : !documentos.data?.length ? (
         <Text as="p" size="2" color="gray">Nenhum documento gerado ainda.</Text>
       ) : (
-        <Table.Root variant="surface">
-          <Table.Header><Table.Row><Table.ColumnHeaderCell>Documento</Table.ColumnHeaderCell><Table.ColumnHeaderCell>Contato</Table.ColumnHeaderCell><Table.ColumnHeaderCell>Situação</Table.ColumnHeaderCell><Table.ColumnHeaderCell>Criado em</Table.ColumnHeaderCell><Table.ColumnHeaderCell /></Table.Row></Table.Header>
-          <Table.Body>
-            {documentos.data.map(d => (
-              <Table.Row key={d.id}>
-                <Table.RowHeaderCell>{d.nome}</Table.RowHeaderCell>
-                <Table.Cell>{nomeContato(d.cliente_id)}</Table.Cell>
-                <Table.Cell>
-                  <Badge color={STATUS[d.status].cor}>{STATUS[d.status].rotulo}</Badge>
-                  {d.status === 'enviado' && d.signatarios.length > 0 && <Text as="div" size="1" color="gray">{d.signatarios.filter(s => s.status === 'signed').length}/{d.signatarios.length} assinaram</Text>}
-                  {d.status === 'enviado' && d.visualizado_em && <Text as="div" size="1" color="gray">Visualizado</Text>}
-                  {d.status === 'enviado' && d.alerta && <Badge color="amber">{d.alerta === 'email_devolvido' ? 'E-mail devolvido' : 'Prazo acabando'}</Badge>}
-                </Table.Cell>
-                <Table.Cell>{formatarDataSimples(d.criado_em.slice(0, 10))}</Table.Cell>
-                <Table.Cell justify="end">
-                  <Flex gap="2" justify="end" wrap="wrap">
-                    {d.tem_pdf && <Button size="1" variant="soft" color="gray" onClick={() => void baixar(d, 'pdf')}><Download size={13} aria-hidden="true" />PDF</Button>}
-                    <Button size="1" variant="soft" color="gray" onClick={() => void baixar(d, 'docx')}><Download size={13} aria-hidden="true" />DOCX</Button>
-                    {d.tem_assinado && <Button size="1" variant="soft" color="green" onClick={() => void baixar(d, 'assinado')}><Download size={13} aria-hidden="true" />Assinado</Button>}
-                    {d.status === 'gerado' && d.tem_pdf && catalogo.data?.zapsign && <Button size="1" onClick={() => setEnviando(d)}><Send size={13} aria-hidden="true" />Enviar para assinatura</Button>}
-                    {d.status === 'enviado' && <Button size="1" variant="soft" loading={ocupado === d.id} onClick={() => void atualizar(d)}><RefreshCw size={13} aria-hidden="true" />Atualizar</Button>}
-                    <Button size="1" variant="soft" color="red" aria-label={`Excluir ${d.nome}`} onClick={() => setParaExcluir(d)}><Trash2 size={13} aria-hidden="true" />Excluir</Button>
-                  </Flex>
-                </Table.Cell>
-              </Table.Row>
-            ))}
-          </Table.Body>
-        </Table.Root>
+        <TabelaDados
+          dados={docsOrdenados}
+          colunas={colunasDocs}
+          getRowId={d => String(d.id)}
+          ariaLabel="Documentos gerados"
+          sorting={ordemDocs}
+          ordenacaoManual
+          onSortingChange={atualizador => setOrdemDocs(typeof atualizador === 'function' ? atualizador(ordemDocs) : atualizador)}
+          atalhosTeclado={false}
+          dicaAtalhos={false}
+        />
       )}
 
       {dialogo === 'modelo' && catalogo.data && <DialogoModelo catalogo={catalogo.data} onFechar={() => setDialogo(null)} />}

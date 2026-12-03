@@ -1,8 +1,8 @@
 import { useAvisos } from '../../Avisos'
 import AcoesTabela from '../../AcoesTabela'
 import Carregamento from '../../Carregamento'
-import TabelaResponsiva from '../../TabelaResponsiva'
-import { Fragment, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
+import type { SortingState } from '@tanstack/react-table'
 import { useQuery } from '@tanstack/react-query'
 import { AlertDialog, Badge, Button, Callout, Flex, IconButton, Text } from '@radix-ui/themes'
 import { AlertTriangle, ChevronDown, ChevronRight, Info } from 'lucide-react'
@@ -11,6 +11,7 @@ import { ErroMCP } from '../../api/mcpClient'
 import { enviarJson } from '../../api/rest'
 import { formatarNomeExibicao } from '../../utils/formatadores'
 import { useEstreita } from '../../utils/useEstreita'
+import { TabelaDados, type ColunaMeta, type ColunaTabela } from '../../tabela'
 import { consultaPublicacoes, type AtividadeResumo } from './consultasCaso'
 import {
   advogadosPublicacao, COR_STATUS, corTipo, dataCaptura, dataDivulgacao, nomePublicacao, ROTULO_STATUS, urlPublicacao, type PublicacaoOab,
@@ -143,6 +144,65 @@ export default function PublicacoesCaso({ casoId, onAlterado }: { casoId: string
     )
   }
 
+  const [sorting, setSorting] = useState<SortingState>([{ id: 'divulgado', desc: true }])
+  const visiveisOrdenadas = useMemo(() => {
+    const regra = sorting[0]
+    const fator = regra?.desc ? -1 : 1
+    return [...visiveis].sort((a, b) => {
+      if (regra?.id === 'situacao') return a.status.localeCompare(b.status, 'pt-BR') * fator
+      if (regra?.id === 'resumo') return resumoTexto(a).localeCompare(resumoTexto(b), 'pt-BR') * fator
+      return (a.dados?.data_disponibilizacao ?? '').localeCompare(b.dados?.data_disponibilizacao ?? '') * fator
+    })
+  }, [visiveis, sorting])
+
+  const colunasTabela: ColunaTabela<PublicacaoOab>[] = [
+    {
+      id: '__exp__',
+      enableSorting: false,
+      header: () => <span className="aj-sr-only">Detalhes</span>,
+      meta: { controle: true } satisfies ColunaMeta,
+      cell: ({ row }) => {
+        const p = row.original
+        const aberta = expandidas.has(p.hash)
+        return (
+          <IconButton variant="ghost" size="1" aria-expanded={aberta} aria-label={`${aberta ? 'Recolher' : 'Expandir'} publicação de ${dataDivulgacao(p)}`} onClick={() => alternar(p.hash)}>
+            {aberta ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+          </IconButton>
+        )
+      },
+    },
+    {
+      id: 'divulgado',
+      header: 'Divulgado',
+      meta: { className: 'oab-col-data', numerica: true } satisfies ColunaMeta,
+      cell: ({ row }) => (
+        <>
+          <div className="oab-data">{dataDivulgacao(row.original)}</div>
+          <div className="oab-secundario">{row.original.dados?.nomeOrgao}</div>
+          {row.original.dados?.tipoComunicacao && <div className="oab-tipo-linha">{seloTipo(row.original)}</div>}
+        </>
+      ),
+    },
+    {
+      id: 'resumo',
+      header: 'Resumo',
+      cell: ({ row }) => resumoTexto(row.original),
+    },
+    {
+      id: 'situacao',
+      header: 'Situação',
+      meta: { className: 'oab-col-situacao' } satisfies ColunaMeta,
+      cell: ({ row }) => situacao(row.original),
+    },
+    {
+      id: 'acoes',
+      header: 'Ações',
+      enableSorting: false,
+      meta: { acoes: true, className: 'oab-col-acoes' } satisfies ColunaMeta,
+      cell: ({ row }) => <Flex gap="1" justify="end" align="center">{acaoPrincipal(row.original)}{menu(row.original)}</Flex>,
+    },
+  ]
+
   return (
     <Flex direction="column" gap="4" className="oab-painel">
       <div className="oab-atalhos" role="group" aria-label="Situação das publicações">
@@ -196,45 +256,19 @@ export default function PublicacoesCaso({ casoId, onAlterado }: { casoId: string
           })}
         </ul>
       ) : (
-        <TabelaResponsiva principais={['Resumo']}>
-          <table aria-label="Publicações do processo" className="oab-tabela pubcaso-tabela">
-            <thead>
-              <tr>
-                <th aria-label="Detalhes" />
-                <th className="oab-col-data">Divulgado</th>
-                <th className="oab-col-tipo">Tipo</th>
-                <th>Resumo</th>
-                <th className="oab-col-situacao">Situação</th>
-                <th className="tabela-acoes oab-col-acoes">Ações</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visiveis.map(p => {
-                const aberta = expandidas.has(p.hash)
-                return (
-                  <Fragment key={p.hash}>
-                    <tr>
-                      <td>
-                        <IconButton variant="ghost" size="1" aria-expanded={aberta} aria-label={`${aberta ? 'Recolher' : 'Expandir'} publicação de ${dataDivulgacao(p)}`} onClick={() => alternar(p.hash)}>
-                          {aberta ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                        </IconButton>
-                      </td>
-                      <td>
-                        <div className="oab-data">{dataDivulgacao(p)}</div>
-                        <div className="oab-secundario">{p.dados?.nomeOrgao}</div>
-                      </td>
-                      <td>{seloTipo(p)}</td>
-                      <td>{resumoTexto(p)}</td>
-                      <td>{situacao(p)}</td>
-                      <td className="tabela-acoes"><Flex gap="1" justify="end" align="center">{acaoPrincipal(p)}{menu(p)}</Flex></td>
-                    </tr>
-                    {aberta && <tr><td colSpan={6} className="oab-detalhes-celula">{detalhes(p)}</td></tr>}
-                  </Fragment>
-                )
-              })}
-            </tbody>
-          </table>
-        </TabelaResponsiva>
+        <TabelaDados
+          dados={visiveisOrdenadas}
+          colunas={colunasTabela}
+          getRowId={p => p.hash}
+          ariaLabel="Publicações do processo"
+          className="oab-tabela pubcaso-tabela"
+          sorting={sorting}
+          ordenacaoManual
+          onSortingChange={atualizador => setSorting(typeof atualizador === 'function' ? atualizador(sorting) : atualizador)}
+          atalhosTeclado={false}
+          dicaAtalhos={false}
+          renderLinhaExpandida={p => expandidas.has(p.hash) ? detalhes(p) : null}
+        />
       ))}
 
       {criandoAtividade && (
