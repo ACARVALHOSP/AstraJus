@@ -114,7 +114,7 @@ class RetentativaTest(_Base):
 
     def test_circuito_aberto_falha_rapido_e_semi_aberto_faz_sonda_unica(self):
         agora = [1000.0]
-        cb = server.CircuitBreaker("DataJud", falhas_para_abrir=2, cooldown_s=600.0, agora=lambda: agora[0])
+        cb = server.CircuitBreaker("DataJud", falhas_para_abrir=2, cooldown_s=180.0, agora=lambda: agora[0])
         self.responder(httpx.Response(504))
 
         async def dormir(_):
@@ -126,17 +126,54 @@ class RetentativaTest(_Base):
             _rodar(server._datajud_post_com_retry(URL, HEADERS, CORPO))
             self.assertEqual(cb.estado, server.CircuitBreaker.ABERTO)
             chamadas_antes = len(self.chamadas)
-            bloqueado = _rodar(server._datajud_post_com_retry(URL, HEADERS, CORPO))
+
+            # Em segundo plano, circuito aberto bloqueia com 0 chamadas à rede.
+            bloqueado = _rodar(server._datajud_post_com_retry(URL, HEADERS, CORPO, em_fundo=True))
             self.assertTrue(bloqueado.get("circuito_aberto"))
             self.assertTrue(bloqueado.get("temporario"))
-            self.assertEqual(len(self.chamadas), chamadas_antes)  # 0 chamadas à rede
+            self.assertEqual(len(self.chamadas), chamadas_antes)
 
-            # Após o cooldown, entra em semi-aberto e faz apenas 1 sonda (não 2 nem 4).
-            agora[0] += 601.0
-            sonda = _rodar(server._datajud_post_com_retry(URL, HEADERS, CORPO, em_fundo=True))
-            self.assertTrue(sonda.get("erro"))
+            # Em clique manual (interativo), faz 1 sonda rápida; se falhar, mantém o circuito aberto sem estender o cooldown.
+            sonda_manual = _rodar(server._datajud_post_com_retry(URL, HEADERS, CORPO, em_fundo=False))
+            self.assertTrue(sonda_manual.get("circuito_aberto"))
             self.assertEqual(len(self.chamadas), chamadas_antes + 1)
             self.assertEqual(cb.estado, server.CircuitBreaker.ABERTO)
+
+            # Após o cooldown, background entra em semi-aberto e faz apenas 1 sonda (não 4).
+            agora[0] += 181.0
+            sonda = _rodar(server._datajud_post_com_retry(URL, HEADERS, CORPO, em_fundo=True))
+            self.assertTrue(sonda.get("erro"))
+            self.assertEqual(len(self.chamadas), chamadas_antes + 2)
+            self.assertEqual(cb.estado, server.CircuitBreaker.ABERTO)
+
+            # Se a sonda manual responder 200 válido, o circuito fecha na hora.
+            self.responder(httpx.Response(200, json={"hits": {}}))
+            ok = _rodar(server._datajud_post_com_retry(URL, HEADERS, CORPO, em_fundo=False))
+            self.assertEqual(ok.status_code, 200)
+            self.assertEqual(cb.estado, server.CircuitBreaker.FECHADO)
+
+    def test_circuito_por_tribunal_isola_tjsp_de_stj(self):
+        url_stj = "https://exemplo.invalid/api_publica_stj/_search"
+        self.responder(httpx.Response(504))
+
+        async def dormir(_):
+            pass
+
+        with mock.patch.object(server, "_CIRCUIT_DATAJUD", server._CIRCUIT_DATAJUD_PADRAO), \
+                mock.patch.dict(server._CIRCUITS_DATAJUD, {}, clear=True), \
+                mock.patch.object(server.asyncio, "sleep", dormir):
+            for _ in range(3):
+                _rodar(server._datajud_post_com_retry(URL, HEADERS, CORPO, em_fundo=False))
+            self.assertEqual(server._circuito_datajud("tjsp").estado, server.CircuitBreaker.ABERTO)
+            self.assertEqual(server._circuito_datajud("stj").estado, server.CircuitBreaker.FECHADO)
+
+            # STJ continua funcionando mesmo em background enquanto TJSP está aberto.
+            self.responder(httpx.Response(200, json={"hits": {}}))
+            resp_stj = _rodar(server._datajud_post_com_retry(url_stj, HEADERS, CORPO, em_fundo=True))
+            self.assertEqual(resp_stj.status_code, 200)
+            resumo = _rodar(server.status_apis())
+            self.assertEqual(resumo["datajud"]["por_tribunal"]["tjsp"]["estado"], server.CircuitBreaker.ABERTO)
+            self.assertEqual(resumo["datajud"]["por_tribunal"]["stj"]["estado"], server.CircuitBreaker.FECHADO)
 
 
 class LimitadorTest(_Base):

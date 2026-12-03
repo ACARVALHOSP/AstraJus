@@ -7,16 +7,16 @@ resumo: Ferramentas @mcp.tool do server.py com linha e descrição.
 
 Funções `@mcp.tool` em [server.py](../server.py): linha · 1ª linha da docstring.
 
-- `status_apis` (L535) — Retorna o estado atual dos circuit breakers do DataJud e do DJEN.
-- `consultar_processo_datajud` (L602) — Consulta metadados de um processo judicial (classe, órgão julgador, data de ajuizamento,
-- `buscar_processos_datajud` (L1030) — Busca processos no DataJud por classe, órgão julgador e/ou assunto (códigos das Tabelas
-- `consultar_movimentos_datajud` (L1140) — Consulta só as movimentações de um processo no DataJud, opcionalmente apenas as POSTERIORES a
-- `consultar_tpu` (L1227) — Consulta as Tabelas Processuais Unificadas (TPU) do CNJ, que dão código, nome e hierarquia padronizados
-- `consultar_publicacoes_djen` (L1281) — Consulta publicações e intimações no Diário de Justiça Eletrônico Nacional (DJEN), via
-- `consultar_processo_unificado` (L1524) — Combina DataJud (capa + movimentos) e DJEN (partes e advogados) do mesmo processo em um
-- `buscar_feriados_forenses` (L1846) — Feriados forenses para um município/comarca e ano, usado para calcular prazos processuais
-- `baixar_certidao_djen` (L2019) — Baixa a certidão em PDF de uma publicação do DJEN e salva em arquivo temporário local.
-- `monitorar_publicacoes` (L3081) — Cria um Monitoramento: acompanha um processo e/ou uma OAB e avisa por e-mail (resumo + link
-- `listar_monitoramentos` (L3117) — Lista os Monitoramentos ativos do usuário autenticado.
-- `renovar_monitoramento` (L3131) — Renova por 180 dias preservando ID, coleta e entregas do usuário autenticado.
-- `remover_monitoramento` (L3141) — Remove um Monitoramento do usuário autenticado.
+- `status_apis` (L597) — Retorna o estado atual dos circuit breakers do DataJud e do DJEN.
+- `consultar_processo_datajud` (L666) — Consulta metadados de um processo judicial (classe, órgão julgador, data de ajuizamento,
+- `buscar_processos_datajud` (L1113) — Busca processos no DataJud por classe, órgão julgador e/ou assunto (códigos das Tabelas
+- `consultar_movimentos_datajud` (L1223) — Consulta só as movimentações de um processo no DataJud, opcionalmente apenas as POSTERIORES a
+- `consultar_tpu` (L1310) — Consulta as Tabelas Processuais Unificadas (TPU) do CNJ, que dão código, nome e hierarquia padronizados
+- `consultar_publicacoes_djen` (L1364) — Consulta publicações e intimações no Diário de Justiça Eletrônico Nacional (DJEN), via
+- `consultar_processo_unificado` (L1607) — Combina DataJud (capa + movimentos) e DJEN (partes e advogados) do mesmo processo em um
+- `buscar_feriados_forenses` (L1929) — Feriados forenses para um município/comarca e ano, usado para calcular prazos processuais
+- `baixar_certidao_djen` (L2102) — Baixa a certidão em PDF de uma publicação do DJEN e salva em arquivo temporário local.
+- `monitorar_publicacoes` (L3164) — Cria um Monitoramento: acompanha um processo e/ou uma OAB e avisa por e-mail (resumo + link
+- `listar_monitoramentos` (L3200) — Lista os Monitoramentos ativos do usuário autenticado.
+- `renovar_monitoramento` (L3214) — Renova por 180 dias preservando ID, coleta e entregas do usuário autenticado.
+- `remover_monitoramento` (L3224) — Remove um Monitoramento do usuário autenticado.

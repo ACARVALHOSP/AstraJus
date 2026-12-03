@@ -232,11 +232,12 @@ class RespostaParcialTest(_Base):
         self.assertTrue(fundo.get("erro"))
         self.assertTrue(fundo.get("temporario"))
 
-        # Sem entrada no cache_datajud, cai para o snapshot durável processos_datajud mesmo com circuito aberto.
+        # Sem entrada no cache_datajud, cai para o snapshot durável processos_datajud mesmo com circuito aberto
+        # (clique manual tenta 1 sonda rápida; falhando, devolve o snapshot salvo).
         banco2 = Path(tmp.name) / "snap.sqlite"
         db.RegistroClientesCasos(banco2).salvar_datajud(NUMERO, "tjsp", [FONTE])
         cache2 = db.CacheDataJud(banco2, ttl_s=3600.0)
-        cb_aberto = server.CircuitBreaker("DataJud", falhas_para_abrir=1, cooldown_s=600.0)
+        cb_aberto = server.CircuitBreaker("DataJud", falhas_para_abrir=1, cooldown_s=180.0)
         cb_aberto.registrar_falha()
         self.chamadas.clear()
         with mock.patch.object(server, "_CACHE_DATAJUD", cache2), \
@@ -244,7 +245,14 @@ class RespostaParcialTest(_Base):
             snap = asyncio.run(server.consultar_processo_datajud("tjsp", NUMERO))
         self.assertTrue(snap["encontrado"])
         self.assertTrue(snap["cache_expirado"])
-        self.assertEqual(len(self.chamadas), 0)  # fail-fast pelo circuit breaker + snapshot local
+        self.assertEqual(len(self.chamadas), 1)  # 1 tentativa rápida no clique manual + fallback para snapshot
+
+    def test_formatar_idade_cache_legivel(self):
+        self.assertEqual(server._formatar_idade_cache(30), "há 1 min")
+        self.assertEqual(server._formatar_idade_cache(45 * 60), "há 45 min")
+        self.assertEqual(server._formatar_idade_cache(3 * 3600 + 20 * 60), "há 3 h")
+        self.assertEqual(server._formatar_idade_cache(24 * 3600), "há 1 dia")
+        self.assertEqual(server._formatar_idade_cache(10377 * 60), "há 7 dias")
 
 
 class RodadasJobMovimentosTest(unittest.TestCase):
@@ -337,6 +345,27 @@ class RodadasJobMovimentosTest(unittest.TestCase):
         self.assertFalse(retorno)
         consulta.assert_not_awaited()
         self.assertEqual(dormidas, [])
+
+    def test_circuito_aberto_no_tjsp_nao_bloqueia_trt2_no_job(self):
+        num_trt2 = "10018401920265020072"
+        cliente = self.gestao.criar_cliente("C2", None, None, self.agora)
+        self.gestao.criar_caso(cliente["id"], "Caso TRT2", None, [num_trt2], self.agora)
+        cb_tjsp = server.CircuitBreaker("DataJud:tjsp", falhas_para_abrir=1, cooldown_s=180.0)
+        cb_tjsp.registrar_falha()
+        chamados: list[tuple[str, str]] = []
+
+        async def consultar(tribunal, numero):
+            chamados.append((tribunal, numero))
+            return {"encontrado": True, "processos": [server._extrair_processo_datajud({**FONTE, "tribunal": "TRT2", "numeroProcesso": numero})]}
+
+        with mock.patch.object(server, "_CIRCUIT_DATAJUD", server._CIRCUIT_DATAJUD_PADRAO), \
+                mock.patch.dict(server._CIRCUITS_DATAJUD, {"tjsp": cb_tjsp}, clear=True), \
+                mock.patch.object(server, "consultar_processo_datajud", consultar), \
+                mock.patch.object(server, "DATAJUD_RODADAS_MAX", 1):
+            retorno = asyncio.run(server._atualizar_movimentos_processos(self.gestao, self.agora))
+
+        self.assertFalse(retorno)  # TJSP ficou pendente
+        self.assertEqual(chamados, [("trt2", num_trt2)])  # TRT2 rodou normalmente mesmo com TJSP aberto
 
     def test_falha_temporaria_na_checagem_de_movimentos_nao_chama_montar_capa_e_respeita_teto(self):
         self.gestao.salvar_capa_processo(

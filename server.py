@@ -98,6 +98,11 @@ DJEN_BASE_URL = "https://comunicaapi.pje.jus.br/api/v1/comunicacao"
 # no limite de 170s do frontend). Retentativas mais longas ficam reservadas ao job em segundo plano.
 DATAJUD_TIMEOUT_S = 62.0
 DATAJUD_TIMEOUT_PARCIAL_RETRY_S = 20.0  # teto do retry único de refinamento quando já há hits válidos
+DATAJUD_TIMEOUT_SONDA_INTERATIVA_S = 20.0  # tentativa rápida única em clique manual quando o circuito está aberto
+try:
+    DATAJUD_CIRCUIT_COOLDOWN_S = max(30.0, float(os.environ.get("CNJ_DATAJUD_COOLDOWN_S", "180")))
+except ValueError:
+    DATAJUD_CIRCUIT_COOLDOWN_S = 180.0
 DATAJUD_TENTATIVAS = 2  # interativo (tela/MCP)
 try:
     DATAJUD_TENTATIVAS_FUNDO = max(1, int(os.environ.get("CNJ_DATAJUD_TENTATIVAS_FUNDO", "4")))
@@ -509,11 +514,68 @@ class CircuitBreaker:
                 return max(0.0, self.cooldown_s - (self._agora() - self._aberto_em))
             return 0.0
 
+    def esta_em_cooldown(self) -> bool:
+        return self.cooldown_restante() > 0.0
 
-# 3 falhas consecutivas abrem o circuito; DJEN reabre em 5 min, DataJud em 10 min
-# (DataJud costuma ficar fora por mais tempo em horário de pico).
+
+# 3 falhas consecutivas abrem o circuito; DJEN reabre em 5 min, DataJud em 3 min (por tribunal).
 _CIRCUIT_DJEN = CircuitBreaker("DJEN", falhas_para_abrir=3, cooldown_s=300.0)
-_CIRCUIT_DATAJUD = CircuitBreaker("DataJud", falhas_para_abrir=3, cooldown_s=600.0)
+_CIRCUIT_DATAJUD = CircuitBreaker("DataJud", falhas_para_abrir=3, cooldown_s=DATAJUD_CIRCUIT_COOLDOWN_S)
+_CIRCUIT_DATAJUD_PADRAO = _CIRCUIT_DATAJUD
+_CIRCUITS_DATAJUD: dict[str, CircuitBreaker] = {}
+_LOCK_CIRCUITS_DATAJUD = threading.Lock()
+_RE_TRIBUNAL_URL_DATAJUD = re.compile(r"/api_publica_([a-z0-9-]+?)/_search")
+
+
+def _tribunal_da_url_datajud(url: str) -> str | None:
+    m = _RE_TRIBUNAL_URL_DATAJUD.search(url or "")
+    return m.group(1).lower() if m else None
+
+
+def _circuito_datajud(tribunal: str | None = None) -> CircuitBreaker:
+    """Retorna o CircuitBreaker do tribunal informado (ex.: tjsp, stj) para que a saturação de um
+    índice não bloqueie outros tribunais. Se `_CIRCUIT_DATAJUD` tiver sido substituído (ex.: testes),
+    usa a instância injetada."""
+    if _CIRCUIT_DATAJUD is not _CIRCUIT_DATAJUD_PADRAO:
+        return _CIRCUIT_DATAJUD
+    sigla = (tribunal or "").strip().lower()
+    if not sigla:
+        return _CIRCUIT_DATAJUD
+    with _LOCK_CIRCUITS_DATAJUD:
+        cb = _CIRCUITS_DATAJUD.get(sigla)
+        if cb is None:
+            cb = CircuitBreaker(f"DataJud:{sigla}", falhas_para_abrir=3, cooldown_s=DATAJUD_CIRCUIT_COOLDOWN_S)
+            _CIRCUITS_DATAJUD[sigla] = cb
+        return cb
+
+
+def _info_circuit_breaker(cb: CircuitBreaker, agora: float) -> dict:
+    with cb._lock:
+        estado = cb._estado
+        falhas = cb._falhas_consecutivas
+        if estado == CircuitBreaker.ABERTO and cb._aberto_em is not None:
+            restante = max(0.0, cb.cooldown_s - (agora - cb._aberto_em))
+        else:
+            restante = 0.0
+    return {"estado": estado, "falhas_consecutivas": falhas, "cooldown_restante_s": round(restante, 1)}
+
+
+def _resumo_circuit_datajud(agora: float) -> dict:
+    if _CIRCUIT_DATAJUD is not _CIRCUIT_DATAJUD_PADRAO:
+        return _info_circuit_breaker(_CIRCUIT_DATAJUD, agora)
+    with _LOCK_CIRCUITS_DATAJUD:
+        por_tribunal = {t: _info_circuit_breaker(cb, agora) for t, cb in sorted(_CIRCUITS_DATAJUD.items())}
+    if not por_tribunal:
+        return _info_circuit_breaker(_CIRCUIT_DATAJUD, agora)
+    abertos = [v for v in por_tribunal.values() if v["estado"] == CircuitBreaker.ABERTO]
+    semi = [v for v in por_tribunal.values() if v["estado"] == CircuitBreaker.SEMI_ABERTO]
+    estado = CircuitBreaker.ABERTO if abertos else (CircuitBreaker.SEMI_ABERTO if semi else CircuitBreaker.FECHADO)
+    return {
+        "estado": estado,
+        "falhas_consecutivas": max((v["falhas_consecutivas"] for v in por_tribunal.values()), default=0),
+        "cooldown_restante_s": min((v["cooldown_restante_s"] for v in abertos), default=0.0),
+        "por_tribunal": por_tribunal,
+    }
 
 # Cache de resultados DataJud (inicializado em _principal quando o banco está disponível).
 _CACHE_DATAJUD: "CacheDataJud | None" = None
@@ -537,27 +599,29 @@ async def status_apis() -> dict:
 
     Útil para diagnosticar lentidão ou indisponibilidade antes de acionar monitoramentos.
     Campos por API: estado (fechado / aberto / semi_aberto), falhas_consecutivas,
-    cooldown_restante_s (segundos até próxima sonda; 0 se circuito fechado).
+    cooldown_restante_s (segundos até próxima sonda; 0 se circuito fechado) e, no DataJud,
+    por_tribunal quando houver circuitos por sigla.
     """
     agora = time.time()
-
-    def _info(cb: CircuitBreaker) -> dict:
-        with cb._lock:
-            estado = cb._estado
-            falhas = cb._falhas_consecutivas
-            if estado == CircuitBreaker.ABERTO and cb._aberto_em is not None:
-                restante = max(0.0, cb.cooldown_s - (agora - cb._aberto_em))
-            else:
-                restante = 0.0
-        return {"estado": estado, "falhas_consecutivas": falhas, "cooldown_restante_s": round(restante, 1)}
-
     return {
-        "datajud": _info(_CIRCUIT_DATAJUD),
-        "djen": _info(_CIRCUIT_DJEN),
+        "datajud": _resumo_circuit_datajud(agora),
+        "djen": _info_circuit_breaker(_CIRCUIT_DJEN, agora),
     }
 
 
 # --- Tool 1: DataJud ---------------------------------------------------------
+
+def _formatar_idade_cache(idade_s: float) -> str:
+    """Formata a idade do cache de forma legível ('há 12 min', 'há 3 h', 'há 7 dias')."""
+    minutos = max(1, int(max(0.0, idade_s) // 60))
+    if minutos < 60:
+        return f"há {minutos} min"
+    horas = minutos // 60
+    if horas < 24:
+        return f"há {horas} h"
+    dias = horas // 24
+    return "há 1 dia" if dias == 1 else f"há {dias} dias"
+
 
 def _fallback_cache_datajud(chave_cache: str, tribunal_norm: str, numero: str) -> dict | None:
     """Fallback stale-on-error: devolve a última resposta salva no cache expirado ou no snapshot
@@ -568,14 +632,14 @@ def _fallback_cache_datajud(chave_cache: str, tribunal_norm: str, numero: str) -
     if expirado is not None:
         dados_cache, criado_em = expirado
         if isinstance(dados_cache, dict) and not (dados_cache.get("encontrado") and not dados_cache.get("processos")):
-            idade_min = max(1, int((time.time() - criado_em) // 60))
+            idade_txt = _formatar_idade_cache(time.time() - criado_em)
             return {
                 **dados_cache,
                 "cache_expirado": True,
                 "cache_criado_em": datetime.fromtimestamp(criado_em, timezone.utc).isoformat(),
                 "aviso": (
                     f"DataJud indisponível no momento; exibindo a última consulta salva "
-                    f"(há ~{idade_min} min, pode estar desatualizada)."
+                    f"({idade_txt}, pode estar desatualizada)."
                 ),
             }
     try:
@@ -801,18 +865,26 @@ async def _datajud_post_com_retry(
     - Resposta HTTP 200 com `hits` vazio e `shards.failed > 0` ou `timed_out`: rejeita e retenta.
     """
     fundo = _DATAJUD_CONTEXTO_FUNDO.get() if em_fundo is None else em_fundo
-    if not _CIRCUIT_DATAJUD.pode_tentar():
-        restante = _CIRCUIT_DATAJUD.cooldown_restante()
-        return {**_erro(
-            f"API DataJud temporariamente em pausa após falhas consecutivas "
-            f"(nova tentativa automática em {int(round(restante))}s)."
-        ), "temporario": True, "circuito_aberto": True}
+    tribunal_url = _tribunal_da_url_datajud(url)
+    cb = _circuito_datajud(tribunal_url)
+    sonda_interativa = False
+    if not cb.pode_tentar():
+        if fundo:
+            restante = cb.cooldown_restante()
+            return {**_erro(
+                f"API DataJud temporariamente em pausa após falhas consecutivas "
+                f"(nova tentativa automática em {int(round(restante))}s)."
+            ), "temporario": True, "circuito_aberto": True}
+        # Clique manual com circuito aberto: permite 1 tentativa rápida (20s) antes de cair no cache.
+        sonda_interativa = True
 
-    if tentativas is not None:
+    if sonda_interativa:
+        max_tentativas = 1
+    elif tentativas is not None:
         max_tentativas = max(1, tentativas)
     else:
         max_tentativas = DATAJUD_TENTATIVAS_FUNDO if fundo else DATAJUD_TENTATIVAS
-    if _CIRCUIT_DATAJUD.estado == CircuitBreaker.SEMI_ABERTO:
+    if not sonda_interativa and cb.estado == CircuitBreaker.SEMI_ABERTO:
         max_tentativas = 1  # sonda única no estado semi-aberto
 
     ultimo_problema = "sem detalhes"
@@ -822,7 +894,12 @@ async def _datajud_post_com_retry(
     async with _cliente(DATAJUD_TIMEOUT_S) as cliente:
         for tentativa in range(1, max_tentativas + 1):
             resp = None
-            timeout_req = DATAJUD_TIMEOUT_PARCIAL_RETRY_S if melhor_parcial is not None else DATAJUD_TIMEOUT_S
+            if sonda_interativa:
+                timeout_req = DATAJUD_TIMEOUT_SONDA_INTERATIVA_S
+            elif melhor_parcial is not None:
+                timeout_req = DATAJUD_TIMEOUT_PARCIAL_RETRY_S
+            else:
+                timeout_req = DATAJUD_TIMEOUT_S
             async with _vaga_datajud(fundo):
                 try:
                     resp = await cliente.post(url, headers=headers, json=corpo, timeout=httpx.Timeout(timeout_req))
@@ -834,22 +911,22 @@ async def _datajud_post_com_retry(
                     if resp.status_code in (429, 502, 503, 504):
                         ultimo_problema = f"HTTP {resp.status_code} da API DataJud (sobrecarga ou gateway lento)"
                     elif resp.status_code in (401, 403):
-                        _CIRCUIT_DATAJUD.registrar_sucesso()  # API respondeu; erro é de autenticação
+                        cb.registrar_sucesso()  # API respondeu; erro é de autenticação
                         return _erro(
                             f"HTTP {resp.status_code} da API DataJud: chave de API rejeitada. "
                             "O CNJ pode ter rotacionado a chave pública; consulte "
                             "https://datajud-wiki.cnj.jus.br/api-publica/ e defina DATAJUD_API_KEY."
                         )
                     elif resp.status_code == 404:
-                        _CIRCUIT_DATAJUD.registrar_sucesso()  # API respondeu; tribunal inválido
+                        cb.registrar_sucesso()  # API respondeu; tribunal inválido
                         return _erro("HTTP 404 da API DataJud: sigla de tribunal provavelmente inválida.")
                     elif resp.status_code >= 400:
-                        _CIRCUIT_DATAJUD.registrar_sucesso()  # API respondeu com erro de cliente
+                        cb.registrar_sucesso()  # API respondeu com erro de cliente
                         return _erro(f"HTTP {resp.status_code} da API DataJud: {resp.text[:300]}")
                     else:
                         estado, shards_falhos, n_hits = _classificar_resposta_datajud(resp, corpo)
                         if estado == "completa":
-                            _CIRCUIT_DATAJUD.registrar_sucesso()
+                            cb.registrar_sucesso()
                             return resp
                         if estado == "parcial_com_hits":
                             if (
@@ -867,7 +944,7 @@ async def _datajud_post_com_retry(
                                     "DataJud devolvendo resposta parcial válida (%d hit(s), %d shards falhos)",
                                     melhor_parcial[1], melhor_parcial[2],
                                 )
-                                _CIRCUIT_DATAJUD.registrar_sucesso()
+                                cb.registrar_sucesso()
                                 return melhor_parcial[0]
                             retries_parcial_com_hits += 1
                         else:
@@ -882,7 +959,7 @@ async def _datajud_post_com_retry(
                     "DataJud refinamento falhou (%s); devolvendo resposta parcial anterior (%d hit(s), %d shards falhos)",
                     ultimo_problema, melhor_parcial[1], melhor_parcial[2],
                 )
-                _CIRCUIT_DATAJUD.registrar_sucesso()
+                cb.registrar_sucesso()
                 return melhor_parcial[0]
 
             if tentativa < max_tentativas:
@@ -900,10 +977,16 @@ async def _datajud_post_com_retry(
                 await asyncio.sleep(espera)
 
     if melhor_parcial is not None:
-        _CIRCUIT_DATAJUD.registrar_sucesso()
+        cb.registrar_sucesso()
         return melhor_parcial[0]
 
-    _CIRCUIT_DATAJUD.registrar_falha()
+    if sonda_interativa:
+        return {**_erro(
+            f"DataJud segue indisponível nesta tentativa rápida ({ultimo_problema}). "
+            "Tente novamente em alguns instantes."
+        ), "temporario": True, "circuito_aberto": True}
+
+    cb.registrar_falha()
     return {**_erro(
         f"Falha ao consultar o DataJud após {max_tentativas} tentativas ({ultimo_problema}). "
         "A API é instável em horários de pico; tente novamente em alguns minutos."
@@ -4399,20 +4482,22 @@ async def _atualizar_movimentos_processos(gestao: "RegistroClientesCasos", agora
         return isinstance(resultado, dict) and bool(resultado.get("erro")) and bool(resultado.get("temporario"))
 
     async def _processar_datajud(itens: list[tuple[str, str | None]]) -> tuple[list[tuple[str, str | None]], bool]:
-        """Primeiro laço: preenche os snapshots. Devolve (pendentes, circuito_aberto)."""
+        """Primeiro laço: preenche os snapshots. Devolve (pendentes, tentou_algum)."""
         pendentes: list[tuple[str, str | None]] = []
+        tentou_algum = False
         nonlocal falhou
-        for indice, (numero, tribunal) in enumerate(itens):
-            if not _CIRCUIT_DATAJUD.pode_tentar():
-                log.warning("DataJud: circuito aberto — interrompendo atualização de snapshots (%d pendente(s))",
-                            len(itens) - indice)
-                pendentes.extend(itens[indice:])
-                return pendentes, True
+        for numero, tribunal in itens:
             try:
                 tribunal = tribunal or _tribunal_do_numero(numero)
                 if not tribunal:
                     continue
-                resultado = await consultar_processo_datajud(tribunal.lower(), numero)
+                sigla = tribunal.lower()
+                if not _circuito_datajud(sigla).pode_tentar():
+                    log.warning("DataJud: circuito de '%s' aberto — adiando processo %s", sigla, numero)
+                    pendentes.append((numero, tribunal))
+                    continue
+                tentou_algum = True
+                resultado = await consultar_processo_datajud(sigla, numero)
                 if resultado.get("encontrado"):
                     if resultado.get("parcial"):
                         pendentes.append((numero, tribunal))
@@ -4424,9 +4509,6 @@ async def _atualizar_movimentos_processos(gestao: "RegistroClientesCasos", agora
                     pendentes.append((numero, tribunal))
                     log.warning("DataJud: processo %s (%s) pendente para a próxima rodada: %s",
                                 numero, tribunal, resultado.get("mensagem"))
-                    if resultado.get("circuito_aberto"):
-                        pendentes.extend(itens[indice + 1:])
-                        return pendentes, True
                 elif resultado.get("erro"):
                     falhou = True
                     log.warning("DataJud: falha ao preencher processo %s (%s): %s",
@@ -4437,19 +4519,21 @@ async def _atualizar_movimentos_processos(gestao: "RegistroClientesCasos", agora
             except Exception:
                 falhou = True
                 log.exception("DataJud: falha ao preencher processo %s", numero)
-        return pendentes, False
+        return pendentes, tentou_algum
 
     async def _processar_capas(vinculos: list[dict]) -> tuple[list[dict], bool]:
-        """Segundo laço: atualiza as capas vinculadas. Devolve (pendentes, circuito_aberto)."""
+        """Segundo laço: atualiza as capas vinculadas. Devolve (pendentes, tentou_algum)."""
         pendentes: list[dict] = []
+        tentou_algum = False
         nonlocal falhou
-        for indice, vinculo in enumerate(vinculos):
-            if not _CIRCUIT_DATAJUD.pode_tentar():
-                log.warning("Atualização de movimentos: circuito DataJud aberto — encerrando rodada (%d pendente(s))",
-                            len(vinculos) - indice)
-                pendentes.extend(vinculos[indice:])
-                return pendentes, True
+        for vinculo in vinculos:
             caso_id, numero, tribunal = vinculo["caso_id"], vinculo["numero_processo"], vinculo["tribunal"]
+            sigla = tribunal.lower()
+            if not _circuito_datajud(sigla).pode_tentar():
+                log.warning("Atualização de movimentos: circuito de '%s' aberto — adiando %s", sigla, numero)
+                pendentes.append(vinculo)
+                continue
+            tentou_algum = True
             try:
                 capa_atual = gestao.obter_capa_processo(caso_id, numero) or {}
                 if capa_atual.get("movimentos"):
@@ -4457,7 +4541,7 @@ async def _atualizar_movimentos_processos(gestao: "RegistroClientesCasos", agora
                     # pula a atualização completa (DataJud + DJEN) quando nada mudou. Em falha temporária
                     # do DataJud ("temporario"), não chama _montar_capa_via_tribunal na mesma rodada
                     # (evita dobrar o número de chamadas contra o cluster saturado).
-                    status_mov = await _datajud_tem_movimento_novo(tribunal.lower(), numero, capa_atual["movimentos"])
+                    status_mov = await _datajud_tem_movimento_novo(sigla, numero, capa_atual["movimentos"])
                     if status_mov is False:
                         continue
                     if status_mov == "temporario":
@@ -4465,15 +4549,12 @@ async def _atualizar_movimentos_processos(gestao: "RegistroClientesCasos", agora
                         log.warning("Atualização de movimentos: verificação de %s (%s) falhou temporariamente; nova rodada",
                                     numero, tribunal)
                         continue
-                campos, erro = await _montar_capa_via_tribunal(numero, tribunal.lower())
+                campos, erro = await _montar_capa_via_tribunal(numero, sigla)
                 if erro:
                     if _temporario(erro):
                         pendentes.append(vinculo)
                         log.warning("Atualização de movimentos: processo %s (%s) pendente para a próxima rodada: %s",
                                     numero, tribunal, erro.get("mensagem"))
-                        if erro.get("circuito_aberto"):
-                            pendentes.extend(vinculos[indice + 1:])
-                            return pendentes, True
                     else:
                         falhou = True
                         log.warning("Atualização de movimentos: processo %s (%s): %s",
@@ -4500,7 +4581,18 @@ async def _atualizar_movimentos_processos(gestao: "RegistroClientesCasos", agora
             except Exception:
                 falhou = True
                 log.exception("Atualização de movimentos: falha ao processar processo %s", numero)
-        return pendentes, False
+        return pendentes, tentou_algum
+
+    def _todos_em_cooldown(itens_dj: list[tuple[str, str | None]], itens_cp: list[dict]) -> bool:
+        tribunais: set[str] = set()
+        for num, trib in itens_dj:
+            s = (trib or _tribunal_do_numero(num) or "").lower()
+            if s:
+                tribunais.add(s)
+        for v in itens_cp:
+            if v.get("tribunal"):
+                tribunais.add(v["tribunal"].lower())
+        return bool(tribunais) and all(_circuito_datajud(s).esta_em_cooldown() for s in tribunais)
 
     # Inclui cadastros antigos sem capa e processos apenas monitorados.
     pendentes_datajud = list(gestao.processos_datajud_pendentes())
@@ -4509,9 +4601,8 @@ async def _atualizar_movimentos_processos(gestao: "RegistroClientesCasos", agora
     token_fundo = _DATAJUD_CONTEXTO_FUNDO.set(True)
     try:
         while pendentes_datajud or pendentes_capas:
-            if not _CIRCUIT_DATAJUD.pode_tentar():
-                log.warning("Atualização de movimentos: circuito DataJud aberto (cooldown %.0fs) — abortando rodadas",
-                            _CIRCUIT_DATAJUD.cooldown_restante())
+            if _todos_em_cooldown(pendentes_datajud, pendentes_capas):
+                log.warning("Atualização de movimentos: todos os tribunais pendentes estão com circuito aberto — encerrando")
                 break
             rodada += 1
             if rodada > 1:
@@ -4522,14 +4613,12 @@ async def _atualizar_movimentos_processos(gestao: "RegistroClientesCasos", agora
                 log.info("Atualização de movimentos: %d pendente(s); rodada %d em %.0fs",
                          len(pendentes_datajud) + len(pendentes_capas), rodada, espera_rodada)
                 await asyncio.sleep(espera_rodada)
-                if not _CIRCUIT_DATAJUD.pode_tentar():
-                    log.warning("Atualização de movimentos: circuito DataJud abriu durante a espera — encerrando")
+                if _todos_em_cooldown(pendentes_datajud, pendentes_capas):
+                    log.warning("Atualização de movimentos: circuitos seguiram abertos após a espera — encerrando")
                     break
-            pendentes_datajud, abriu_dj = await _processar_datajud(pendentes_datajud)
-            if abriu_dj:
-                break
-            pendentes_capas, abriu_cp = await _processar_capas(pendentes_capas)
-            if abriu_cp:
+            pendentes_datajud, tentou_dj = await _processar_datajud(pendentes_datajud)
+            pendentes_capas, tentou_cp = await _processar_capas(pendentes_capas)
+            if not tentou_dj and not tentou_cp:
                 break
             if DATAJUD_RODADAS_MAX > 0 and rodada >= DATAJUD_RODADAS_MAX:
                 break
@@ -7925,16 +8014,6 @@ async def _healthz(send) -> None:
     """Responde ao /healthz com JSON rico: circuit breakers, cache DataJud e backoff de monitoramentos."""
     agora = time.time()
 
-    def _info_cb(cb: CircuitBreaker) -> dict:
-        with cb._lock:
-            estado = cb._estado
-            falhas = cb._falhas_consecutivas
-            if estado == CircuitBreaker.ABERTO and cb._aberto_em is not None:
-                restante = max(0.0, cb.cooldown_s - (agora - cb._aberto_em))
-            else:
-                restante = 0.0
-        return {"estado": estado, "falhas_consecutivas": falhas, "cooldown_restante_s": round(restante, 1)}
-
     cache_stats: dict
     if _CACHE_DATAJUD is not None:
         try:
@@ -7954,8 +8033,8 @@ async def _healthz(send) -> None:
         "status": "ok",
         "uptime_s": round(agora - _INICIO_SERVIDOR, 1),
         "circuit_breakers": {
-            "datajud": _info_cb(_CIRCUIT_DATAJUD),
-            "djen": _info_cb(_CIRCUIT_DJEN),
+            "datajud": _resumo_circuit_datajud(agora),
+            "djen": _info_circuit_breaker(_CIRCUIT_DJEN, agora),
         },
         "cache_datajud": cache_stats,
         "monitoramentos": {
