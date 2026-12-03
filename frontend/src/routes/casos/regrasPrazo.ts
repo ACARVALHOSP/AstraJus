@@ -164,3 +164,56 @@ export async function calcularVencimento(
   }
   throw new Error('Intervalo de calendário não suportado.')
 }
+
+export type VencimentoCalculado = { data: string; aConfirmar: boolean; fonte: string }
+
+/** Indica se o prazo já venceu antes da data de referência (`hoje`, AAAA-MM-DD). */
+export function prazoUltrapassado(vencimento: string, hoje: string): boolean {
+  return Boolean(vencimento && hoje) && vencimento < hoje
+}
+
+/** Indica se a publicação já possui alguma atividade vinculada (campo estruturado ou marcador legado). */
+export function publicacaoTemAtividade(
+  hash: string,
+  atividades: ReadonlyArray<{ origem_djen_hash?: string | null; observacoes?: string | null }>,
+): boolean {
+  if (!hash) return false
+  const marcador = `Publicação DJEN: ${hash}`
+  return atividades.some(a =>
+    a.origem_djen_hash === hash
+    || (typeof a.observacoes === 'string' && (
+      a.observacoes.includes(`${marcador}\n`)
+      || a.observacoes.endsWith(marcador)
+      || a.observacoes.includes(`"publicacao":"${hash}"`)
+    )),
+  )
+}
+
+/** Mantém apenas sugestões cujo vencimento calculado ainda não foi ultrapassado (`vencimento >= hoje`),
+ *  reaproveitando o cálculo para o mesmo par `(base, tipo.id)`. */
+export async function filtrarSugestoesVigentes<T extends { evento: { data: string }; sugestao: Sugestao }>(
+  cliente: ClienteFerramentas | null,
+  { itens, tribunal, municipio, hoje }: { itens: T[]; tribunal: string; municipio: string; hoje: string },
+): Promise<Array<T & { vencimento: VencimentoCalculado }>> {
+  const cache = new Map<string, Promise<VencimentoCalculado>>()
+  const resultados = await Promise.all(itens.map(async (item): Promise<(T & { vencimento: VencimentoCalculado }) | null> => {
+    const chave = `${item.evento.data}|${item.sugestao.tipo.id}`
+    let promessa = cache.get(chave)
+    if (!promessa) {
+      promessa = calcularVencimento(cliente, {
+        base: item.evento.data, tipo: item.sugestao.tipo, tribunal, municipio,
+      })
+      cache.set(chave, promessa)
+    }
+    try {
+      const vencimento = await promessa
+      if (prazoUltrapassado(vencimento.data, hoje)) return null
+      return { ...item, vencimento }
+    } catch {
+      return null
+    }
+  }))
+  const vigentes: Array<T & { vencimento: VencimentoCalculado }> = []
+  for (const r of resultados) if (r !== null) vigentes.push(r)
+  return vigentes
+}

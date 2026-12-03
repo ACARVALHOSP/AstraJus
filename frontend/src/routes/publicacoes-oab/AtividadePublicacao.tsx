@@ -1,11 +1,12 @@
 import CampoData from '../../CampoData'
 import { useEffect, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Info } from 'lucide-react'
 import { Button, Callout, Checkbox, Dialog, Flex, Select, Text, TextField } from '@radix-ui/themes'
 import { useCliente } from '../../api/ClienteContext'
 import { useCasos, useNomePessoa, useResponsaveis } from '../../api/consultas'
 import { buscarJson, enviarJson, requisitar } from '../../api/rest'
-import { formatarDataSimples } from '../../utils/formatadores'
+import { formatarDataSimples, isoLocal } from '../../utils/formatadores'
 import { siglaTribunalPorNumero } from '../../utils/tribunalPorNumero'
 import { numeroPublicacao, type PublicacaoOab } from './dados'
 import BuscaProcesso from '../../BuscaProcesso'
@@ -16,7 +17,7 @@ import { tituloDoPrazo } from './prazosAutocomplete'
 import type { RamoPrazo } from './prazosCatalogo'
 import { imprimirDemonstrativoPrazo } from './impressaoPrazo'
 import { sugestoesParaLista, type SugestaoPrazoRegra } from './sugestaoModelo'
-import type { Sugestao } from '../casos/regrasPrazo'
+import { filtrarSugestoesVigentes, type Sugestao } from '../casos/regrasPrazo'
 
 type CasoOpcao = { id: string; titulo?: string | null; processos?: string[] }
 const SEM_CASOS: CasoOpcao[] = []
@@ -28,6 +29,7 @@ export default function AtividadePublicacao({ publicacao, casoIdInicial, dataBas
   onClose: () => void; onConcluido: (mensagem: string) => void; provedorCalendario?: ProvedorCalendario
 }) {
   const { cliente } = useCliente()
+  const queryClient = useQueryClient()
   const nomePessoa = useNomePessoa()
   const [casoId, setCasoId] = useState(publicacao?.caso_id ?? casoIdInicial ?? '')
   // Calculadora avulsa: lista de processos para escolher.
@@ -97,10 +99,11 @@ export default function AtividadePublicacao({ publicacao, casoIdInicial, dataBas
   }, [cliente, casoId, numero])
 
   // Regras de prazo que casam com o processo e a publicação (recurso complementar: sem caso, sem
-  // permissão ou com erro, segue sem sugestão).
+  // permissão ou com erro, segue sem sugestão). Não sugere quando o prazo já venceu.
   useEffect(() => {
-    if (!publicacao || !cliente || !casoId) return
+    if (!publicacao || !cliente || !casoId || carregandoContexto) return
     let ativo = true
+    const dataBasePub = publicacao.dados?.data_disponibilizacao?.slice(0, 10) || ''
     // `requisitar` (e não enviarJson): é um POST só de leitura e não deve invalidar o cache do app.
     requisitar(cliente, `/casos/${encodeURIComponent(casoId)}/regras-prazo/sugestoes`, {
       metodo: 'POST', corpo: {
@@ -108,11 +111,22 @@ export default function AtividadePublicacao({ publicacao, casoIdInicial, dataBas
         tipos: [publicacao.dados?.tipoComunicacao, publicacao.dados?.tipoDocumento].filter((t): t is string => typeof t === 'string' && Boolean(t.trim())),
       },
     }).then(r => r.json() as Promise<{ sugestoes?: Sugestao[] }>)
-      .then(r => { if (ativo) setSugestoesRegra(sugestoesParaLista(r.sugestoes ?? [])) })
+      .then(async r => {
+        const brutas = r.sugestoes ?? []
+        const vigentes = dataValida(dataBasePub)
+          ? (await filtrarSugestoesVigentes(cliente, {
+              itens: brutas.map(sugestao => ({ evento: { data: dataBasePub }, sugestao })),
+              tribunal,
+              municipio,
+              hoje: isoLocal(new Date()),
+            })).map(x => x.sugestao)
+          : brutas
+        if (ativo) setSugestoesRegra(sugestoesParaLista(vigentes))
+      })
       .catch(() => { if (ativo) setSugestoesRegra([]) })
     return () => { ativo = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cliente, casoId, publicacao?.hash])
+  }, [cliente, casoId, publicacao?.hash, carregandoContexto])
 
   // Aplica a primeira sugestão uma só vez, sem sobrescrever prazo numérico explícito no texto
   // nem o que a pessoa já tenha escolhido. As demais regras só são contadas no aviso.
@@ -188,9 +202,11 @@ export default function AtividadePublicacao({ publicacao, casoIdInicial, dataBas
         }
         const a = await enviarJson<{ id: string | number }>(cliente, `/casos/${encodeURIComponent(casoId)}/atividades`, {
           tipo: 'prazo', titulo: titulo.trim(), data: revisado ? final : null, responsavel: responsavel || null,
+          ...(publicacao && publicacao.caso_id === casoId ? { origem_djen_hash: publicacao.hash } : {}),
           observacoes: `${revisado ? 'Prazo revisado antes da confirmação.' : 'Pendente de revisão do prazo; sem vencimento confirmado.'}${publicacao ? `\nPublicação DJEN: ${publicacao.hash}` : ''}\n${JSON.stringify(memoria)}`,
         })
         atividadeCriada.current = String(a.id); setJaCriada(true)
+        void queryClient.invalidateQueries({ queryKey: ['regras-caso'] })
       }
       if (publicacao) {
         const r = await enviarJson<{ hashes_falharam?: string[] }>(cliente, '/publicacoes-oab/status', { hashes: [publicacao.hash], status: 'tratada' })
