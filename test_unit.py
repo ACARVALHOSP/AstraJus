@@ -2347,6 +2347,155 @@ class PublicacaoCadastroInlineTest(unittest.TestCase):
         self.assertEqual(self.gestao.listar_casos(), [])
 
 
+class PartesAdvogadoMonitoradoTest(unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        self.tmp = Path(tempfile.mkdtemp()) / "teste.db"
+        self.gestao = db.RegistroClientesCasos(self.tmp)
+        self.publicacoes = db.RegistroPublicacoesOAB(self.tmp)
+        self.monitoramentos = db.RegistroMonitoramentos(self.tmp)
+        self.agora = lambda: datetime(2026, 1, 1)
+        self.numero = "10063142720238260005"
+
+    def _salvar_mon(self, mid: str, oab: str, uf: str = "SP"):
+        self.monitoramentos.salvar({
+            mid: {
+                "usuario": "ana",
+                "criterio": {"numero_oab": oab, "uf_oab": uf},
+                "criado_em": self.agora().isoformat(),
+            }
+        })
+
+    def _pub(self, advogados, destinatarios=None, monitoramento_id="mon-1", hash_pub="pub-1"):
+        dest = destinatarios if destinatarios is not None else [
+            {"nome": "MARIA SILVA", "polo": "A"},
+            {"nome": "BANCO EXEMPLO S/A", "polo": "P"},
+        ]
+        return {
+            "hash": hash_pub,
+            "monitoramento_id": monitoramento_id,
+            "numero_processo": self.numero,
+            "dados": {
+                "siglaTribunal": "TJSP",
+                "destinatarios": dest,
+                "destinatarioadvogados": advogados,
+            },
+        }
+
+    def test_dois_advogados_seleciona_parte_ativa_pelo_primeiro_advogado(self):
+        self._salvar_mon("mon-1", "123456", "SP")
+        pub = self._pub([
+            {"nome": "ADV AUTOR", "numero_oab": "0123456", "uf_oab": "SP"},
+            {"nome": "ADV REU", "numero_oab": "654321", "uf_oab": "SP"},
+        ])
+        self.assertEqual(
+            server._partes_do_advogado_monitorado(pub, self.monitoramentos),
+            ["MARIA SILVA"],
+        )
+
+    def test_dois_advogados_seleciona_parte_passiva_pelo_segundo_advogado(self):
+        self._salvar_mon("mon-1", "654321", "SP")
+        pub = self._pub([
+            {"nome": "ADV AUTOR", "numero_oab": "123456", "uf_oab": "SP"},
+            {"nome": "ADV REU", "numero_oab": "654321", "uf_oab": "SP"},
+        ])
+        self.assertEqual(
+            server._partes_do_advogado_monitorado(pub, self.monitoramentos),
+            ["BANCO EXEMPLO S/A"],
+        )
+
+    def test_dois_advogados_com_campo_polo_explicito_prevalece_sobre_ordem(self):
+        self._salvar_mon("mon-1", "123456", "SP")
+        pub = self._pub([
+            {"nome": "ADV REU", "numero_oab": "123456", "uf_oab": "SP", "polo": "P"},
+            {"nome": "ADV AUTOR", "numero_oab": "654321", "uf_oab": "SP", "polo": "A"},
+        ])
+        self.assertEqual(
+            server._partes_do_advogado_monitorado(pub, self.monitoramentos),
+            ["BANCO EXEMPLO S/A"],
+        )
+
+    def test_dois_advogados_mesmo_polo_explicito_nao_seleciona(self):
+        self._salvar_mon("mon-1", "123456", "SP")
+        pub = self._pub([
+            {"nome": "ADV 1", "numero_oab": "123456", "uf_oab": "SP", "polo": "A"},
+            {"nome": "ADV 2", "numero_oab": "654321", "uf_oab": "SP", "polo": "A"},
+        ])
+        self.assertEqual(server._partes_do_advogado_monitorado(pub, self.monitoramentos), [])
+
+    def test_tres_advogados_sem_polo_nao_seleciona(self):
+        self._salvar_mon("mon-1", "123456", "SP")
+        pub = self._pub([
+            {"nome": "ADV 1", "numero_oab": "123456", "uf_oab": "SP"},
+            {"nome": "ADV 2", "numero_oab": "654321", "uf_oab": "SP"},
+            {"nome": "ADV 3", "numero_oab": "999999", "uf_oab": "SP"},
+        ])
+        self.assertEqual(server._partes_do_advogado_monitorado(pub, self.monitoramentos), [])
+
+    def test_oab_duplicada_nos_dois_advogados_nao_seleciona(self):
+        self._salvar_mon("mon-1", "123456", "SP")
+        pub = self._pub([
+            {"nome": "ADV 1", "numero_oab": "123456", "uf_oab": "SP"},
+            {"nome": "ADV 1", "numero_oab": "123456", "uf_oab": "SP"},
+        ])
+        self.assertEqual(server._partes_do_advogado_monitorado(pub, self.monitoramentos), [])
+
+    def test_captura_manual_sem_monitoramento_id_usa_unico_monitoramento_correspondente(self):
+        self._salvar_mon("mon-1", "654321", "SP")
+        pub = self._pub([
+            {"nome": "ADV AUTOR", "numero_oab": "123456", "uf_oab": "SP"},
+            {"nome": "ADV REU", "numero_oab": "654321", "uf_oab": "SP"},
+        ], monitoramento_id=None)
+        self.assertEqual(
+            server._partes_do_advogado_monitorado(pub, self.monitoramentos),
+            ["BANCO EXEMPLO S/A"],
+        )
+
+    def test_criar_caso_pendente_e_get_publicacoes_oab_usam_parte_da_oab(self):
+        self._salvar_mon("mon-1", "654321", "SP")
+        dados_pub = {
+            "siglaTribunal": "TJSP",
+            "numeroprocessocommascara": "1006314-27.2023.8.26.0005",
+            "texto": "Intimação para manifestação.",
+            "destinatarios": [
+                {"nome": "MARIA SILVA", "polo": "A"},
+                {"nome": "BANCO EXEMPLO", "polo": "P"},
+            ],
+            "destinatarioadvogados": [
+                {"nome": "ADV AUTOR", "numero_oab": "123456", "uf_oab": "SP"},
+                {"nome": "ADV REU", "numero_oab": "654321", "uf_oab": "SP"},
+            ],
+        }
+        self.publicacoes.registrar("pub-oab-2", "mon-1", "ADV REU", self.numero, dados_pub, "nao_tratada", None, self.agora)
+        pub = self.publicacoes.obter("pub-oab-2")
+
+        # GET /publicacoes-oab expõe partes_monitoradas para pré-seleção no modal individual.
+        import io
+        from contextlib import redirect_stdout
+        registro = db.RegistroUsuarios(self.tmp)
+        saida = io.StringIO()
+        with redirect_stdout(saida):
+            self.assertEqual(server._criar_usuario(registro, "ana"), 0)
+        token = saida.getvalue().strip().splitlines()[-1]
+        mw = server._AutenticacaoBearer(None, registro, gestao=self.gestao, publicacoes=self.publicacoes,
+                                        registro_monitoramentos=self.monitoramentos)
+        status, corpo, _ = _chamar_asgi(mw, "GET", "/publicacoes-oab",
+                                        headers=[(b"authorization", ("Bearer " + token).encode())])
+        self.assertEqual(status, 200)
+        itens = json.loads(corpo)["publicacoes"]
+        self.assertEqual(itens[0]["partes_monitoradas"], ["Banco Exemplo"])
+
+        # Criação em lote / Pendente cria o processo com o cliente correspondente à OAB monitorada.
+        caso, erro = server._criar_caso_de_publicacao(
+            self.gestao, self.publicacoes, pub,
+            {"nome_cliente": "Pendente", "responsavel": "ana"},
+            registro_monitoramentos=self.monitoramentos,
+        )
+        self.assertIsNone(erro)
+        cliente = self.gestao.obter_cliente(caso["cliente_id"])
+        self.assertEqual(cliente["nome"], "Banco Exemplo")
+
+
 class CapaProcessoTest(unittest.TestCase):
     def setUp(self):
         super().setUp()
@@ -2456,7 +2605,7 @@ class CapaProcessoHttpTest(unittest.TestCase):
         self.assertEqual(resultado["orgao_julgador"], "3ª Vara Cível")
         self.assertEqual(resultado["tipo_justica"], "Justiça Estadual")
         caso = self.gestao.obter_caso(self.caso["id"])
-        self.assertEqual(caso["titulo"], "FULANO x SICRANO")
+        self.assertEqual(caso["titulo"], "Caso Teste")
         self.assertEqual(caso["foro"], "3ª Vara Cível")
         self.assertEqual(resultado["partes"], resultado_unificado["partes"])
         self.assertEqual(resultado["advogados"], resultado_unificado["advogados"])

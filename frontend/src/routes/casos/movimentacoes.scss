@@ -23,7 +23,7 @@
 }
 .mov-marcador-destaque { background: var(--accent-9); }
 .mov-nome { font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
-.mov-numero { margin-top: 2px; font-size: 13px; color: var(--gray-11); font-variant-numeric: tabular-nums; }
+.mov-numero { margin-top: 2px; font-family: var(--code-font-family); font-size: var(--font-size-1); color: var(--gray-11); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .mov-grau { justify-self: end; white-space: nowrap; }
 @media (max-width: 672px) {
   .mov-item { grid-template-columns: 5.5rem 1rem minmax(0, 1fr); }

@@ -14,7 +14,13 @@
 .casos-agendar { opacity: 0; transition: opacity 0.12s; }
 tr:hover .casos-agendar, tr:focus-within .casos-agendar, .casos-cartao .casos-agendar, .casos-agendar:focus-visible { opacity: 1; }
 @media (hover: none) { .casos-agendar { opacity: 1; } }
-.casos-numero { font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.casos-numero {
+  font-family: var(--code-font-family);
+  font-size: var(--font-size-1);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .casos-pequeno { font-size: 13px; }
 .casos-secundario { margin-top: 2px; font-size: 13px; color: var(--gray-11); line-height: 1.4; }
 .casos-data { font-weight: 600; font-variant-numeric: tabular-nums; }

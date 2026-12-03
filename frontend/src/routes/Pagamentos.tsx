@@ -1,23 +1,41 @@
 import LinhaFiltros from '../LinhaFiltros'
 import CabecalhoPagina from '../CabecalhoPagina'
-import TabelaResponsiva from '../TabelaResponsiva'
 import AcoesTabela from '../AcoesTabela'
 import Carregamento from '../Carregamento'
 import CampoData from '../CampoData'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { RowSelectionState, SortingState } from '@tanstack/react-table'
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Info } from 'lucide-react'
+import { AlertTriangle, Download, Info, PanelRight } from 'lucide-react'
 import { AlertDialog, Badge, Button, Callout, Flex, Select, Text, TextField } from '@radix-ui/themes'
 import { useCliente } from '../api/ClienteContext'
+import { useFiltrosUrl } from '../api/useFiltrosUrl'
 import { ErroMCP } from '../api/mcpClient'
 import { useClientes } from '../api/consultas'
 import { buscarJson, enviarJson } from '../api/rest'
+import { baixarCsv } from '../utils/csv'
 import { dataCurta, diasEntreDatas, isoLocal, formatarMoeda, formatarNomeExibicao } from '../utils/formatadores'
 import { useEstreita } from '../utils/useEstreita'
 import { useAvisos } from '../Avisos'
+import {
+  BarraLoteFlutuante,
+  BarraViews,
+  lerOrdenacao,
+  serializarOrdenacao,
+  SplitViewTabela,
+  TabelaDados,
+  useViewsSalvas,
+  type ColunaMeta,
+  type ColunaTabela,
+  type ViewPadrao,
+  type ViewSalva,
+} from '../tabela'
 import NovaCobrancaModal from './pagamentos/NovaCobrancaModal'
 import './financeiro/financeiro.scss'
 import './pagamentos/pagamentos.scss'
+
+const ORDEM_PADRAO_PAG: SortingState = [{ id: 'vencimento', desc: false }]
+const SEM_COBRANCAS: Cobranca[] = []
 
 type Cobranca = {
   id: string
@@ -101,12 +119,30 @@ export default function Pagamentos() {
   const { cliente } = useCliente()
   const estreita = useEstreita()
   const [hoje] = useState(() => isoLocal(new Date()))
-  const [situacao, setSituacao] = useState<Situacao>('a_receber')
-  const [forma, setForma] = useState('')
-  const [vencDe, setVencDe] = useState('')
-  const [vencAte, setVencAte] = useState('')
-  const [busca, setBusca] = useState('')
-  const [buscaAtiva, setBuscaAtiva] = useState('')
+  const [filtros, setFiltros] = useFiltrosUrl('pagamentos',
+    { situacao: 'a_receber', forma: '', vencDe: '', vencAte: '', busca: '', ordem: serializarOrdenacao(ORDEM_PADRAO_PAG), view: '' },
+    {
+      normalizar: f => ({
+        ...f,
+        situacao: ['a_receber', 'vencidas', 'recebidas', 'todas'].includes(f.situacao) ? f.situacao : 'a_receber',
+      }),
+    })
+  const situacao = filtros.situacao as Situacao
+  const forma = filtros.forma
+  const vencDe = filtros.vencDe
+  const vencAte = filtros.vencAte
+  const busca = filtros.busca
+  const setSituacao = (v: Situacao) => setFiltros(f => ({ ...f, situacao: v, view: '' }))
+  const setForma = (v: string) => setFiltros(f => ({ ...f, forma: v, view: '' }))
+  const setVencDe = (v: string) => setFiltros(f => ({ ...f, vencDe: v, view: '' }))
+  const setVencAte = (v: string) => setFiltros(f => ({ ...f, vencAte: v, view: '' }))
+  const setBusca = (v: string) => setFiltros(f => ({ ...f, busca: v, view: '' }))
+  const sorting = useMemo(() => lerOrdenacao(filtros.ordem, ORDEM_PADRAO_PAG), [filtros.ordem])
+  const setSorting = (nova: SortingState) => setFiltros(f => ({ ...f, ordem: serializarOrdenacao(nova.length ? nova : ORDEM_PADRAO_PAG) }))
+  const { views: viewsSalvas, criarView, criando: salvandoView, excluirView } = useViewsSalvas('pagamentos')
+  const [rowSelection, setRowSelection] = useState<RowSelectionState>({})
+  const [ativoId, setAtivoId] = useState<string | null>(null)
+  const [buscaAtiva, setBuscaAtiva] = useState(busca)
   const { avisar } = useAvisos()
   const [paraCancelar, setParaCancelar] = useState<Cobranca | null>(null)
   const [cancelando, setCancelando] = useState(false)
@@ -178,15 +214,58 @@ export default function Pagamentos() {
 
   const resumo = painel?.resumo
   const contagens = painel?.contagens
-  const cobrancas = painel?.cobrancas ?? []
+  const cobrancas = painel?.cobrancas ?? SEM_COBRANCAS
+  const cobrancasOrdenadas = useMemo(() => {
+    const regra = sorting[0] ?? ORDEM_PADRAO_PAG[0]
+    const fator = regra.desc ? -1 : 1
+    return [...cobrancas].sort((a, b) => {
+      if (regra.id === 'valor') return ((a.value ?? 0) - (b.value ?? 0)) * fator
+      if (regra.id === 'cliente') return (a.cliente_nome ?? '').localeCompare(b.cliente_nome ?? '', 'pt-BR') * fator
+      if (regra.id === 'forma') return (a.billingType ?? '').localeCompare(b.billingType ?? '', 'pt-BR') * fator
+      if (regra.id === 'situacao') return (a.status ?? '').localeCompare(b.status ?? '', 'pt-BR') * fator
+      return (a.dueDate ?? '').localeCompare(b.dueDate ?? '') * fator
+    })
+  }, [cobrancas, sorting])
+  const selecionadas = useMemo(() => cobrancasOrdenadas.filter(c => rowSelection[c.id]), [cobrancasOrdenadas, rowSelection])
+  const indiceAtivo = ativoId ? cobrancasOrdenadas.findIndex(c => c.id === ativoId) : -1
+  const cobrancaAtiva = indiceAtivo >= 0 ? cobrancasOrdenadas[indiceAtivo] : null
   const filtrosAtivos = Boolean(forma || vencDe || vencAte || busca)
   const mesRecebido = resumo ? MESES[Number(resumo.recebidas_mes.mes.slice(5, 7)) - 1] : ''
 
-  const atalhos: Array<{ valor: Situacao; rotulo: string; alerta?: boolean }> = [
-    { valor: 'a_receber', rotulo: 'A receber' },
-    { valor: 'vencidas', rotulo: 'Vencidas', alerta: true },
-    { valor: 'recebidas', rotulo: 'Recebidas' },
-    { valor: 'todas', rotulo: 'Todas' },
+  function aplicarViewSalva(view: ViewSalva) {
+    const f = view.estado.filtros ?? {}
+    setFiltros(atual => ({
+      ...atual,
+      situacao: f.situacao ?? 'a_receber',
+      forma: f.forma ?? '',
+      vencDe: f.vencDe ?? '',
+      vencAte: f.vencAte ?? '',
+      busca: f.busca ?? '',
+      ordem: view.estado.sorting ? serializarOrdenacao(view.estado.sorting) : atual.ordem,
+      view: view.id,
+    }))
+    setRowSelection({})
+  }
+
+  function exportarSelecionadas() {
+    if (!selecionadas.length) return
+    baixarCsv('cobrancas', [
+      { titulo: 'Vencimento', valor: c => dataCurta(c.dueDate) },
+      { titulo: 'Cliente', valor: c => nomeCliente(c) },
+      { titulo: 'Descrição', valor: c => c.description ?? '' },
+      { titulo: 'Valor', valor: c => c.value ?? 0 },
+      { titulo: 'Forma', valor: c => ROTULOS_FORMA[c.billingType ?? ''] ?? c.billingType ?? '' },
+      { titulo: 'Situação', valor: c => (ROTULOS_STATUS[c.status ?? ''] ?? [c.status ?? ''])[0] },
+      { titulo: 'Link', valor: c => c.invoiceUrl || c.bankSlipUrl || '' },
+    ], selecionadas)
+    avisar({ texto: `${selecionadas.length} cobrança(s) exportada(s).` })
+  }
+
+  const viewsPadrao: ViewPadrao[] = [
+    { id: 'a_receber', rotulo: 'A receber', contagem: contagens?.a_receber },
+    { id: 'vencidas', rotulo: 'Vencidas', contagem: contagens?.vencidas, alerta: true },
+    { id: 'recebidas', rotulo: 'Recebidas', contagem: contagens?.recebidas },
+    { id: 'todas', rotulo: 'Todas', contagem: contagens?.todas },
   ]
 
   function seloSituacao(c: Cobranca) {
@@ -223,12 +302,122 @@ export default function Pagamentos() {
   const nomeCliente = (c: Cobranca) => formatarNomeExibicao(c.cliente_nome ?? '') || 'Cliente sem cadastro local'
   const classePrazo = (c: Cobranca) => c.status === 'OVERDUE' ? 'fin-secundario fin-alerta' : 'fin-secundario'
 
+  const colunasTabela: ColunaTabela<Cobranca>[] = [
+    {
+      id: 'vencimento',
+      header: 'Vencimento',
+      meta: { className: 'pag-col-venc', numerica: true } satisfies ColunaMeta,
+      cell: ({ row }) => (
+        <>
+          <div className="fin-data">{dataCurta(row.original.dueDate)}</div>
+          <div className={classePrazo(row.original)}>{prazo(row.original, hoje)}</div>
+        </>
+      ),
+    },
+    {
+      id: 'cliente',
+      header: 'Cliente',
+      cell: ({ row }) => (
+        <>
+          <div className="fin-descricao">{nomeCliente(row.original)}</div>
+          {row.original.description && <div className="fin-secundario pag-descricao" title={row.original.description}>{row.original.description}</div>}
+        </>
+      ),
+    },
+    {
+      id: 'valor',
+      header: 'Valor',
+      meta: { className: 'pag-col-valor', monetaria: true } satisfies ColunaMeta,
+      cell: ({ row }) => (
+        <>
+          <span className="fin-valor">{formatarMoeda(row.original.value)}</span>
+          {parcela(row.original) && <div className="fin-secundario">{parcela(row.original)}</div>}
+        </>
+      ),
+    },
+    {
+      id: 'forma',
+      header: 'Forma',
+      meta: { className: 'pag-col-forma' } satisfies ColunaMeta,
+      cell: ({ row }) => ROTULOS_FORMA[row.original.billingType ?? ''] ?? row.original.billingType ?? '—',
+    },
+    {
+      id: 'situacao',
+      header: 'Situação',
+      meta: { className: 'pag-col-situacao' } satisfies ColunaMeta,
+      cell: ({ row }) => seloSituacao(row.original),
+    },
+    {
+      id: 'acoes',
+      header: 'Ações',
+      enableSorting: false,
+      meta: { acoes: true, className: 'pag-col-acoes' } satisfies ColunaMeta,
+      cell: ({ row }) => <Flex gap="1" justify="end" align="center">{acaoPrincipal(row.original)}{menu(row.original)}</Flex>,
+    },
+  ]
+
+  function painelLateralCobranca(c: Cobranca) {
+    return (
+      <>
+        <Flex direction="column" gap="2">
+          <Flex align="center" gap="2" wrap="wrap">
+            {seloSituacao(c)}
+            <Badge variant="soft" color="gray">{ROTULOS_FORMA[c.billingType ?? ''] ?? c.billingType ?? '—'}</Badge>
+          </Flex>
+          <Text size="3" weight="bold">{nomeCliente(c)}</Text>
+          <Text size="4" weight="bold" className="td-tabular">{formatarMoeda(c.value)}</Text>
+        </Flex>
+
+        <div className="td-painel-bloco">
+          <div className="td-painel-grade">
+            <div>
+              <div className="td-painel-rotulo">Vencimento</div>
+              <Text size="2" weight="medium">{dataCurta(c.dueDate)}</Text>
+              <div className={classePrazo(c)}>{prazo(c, hoje)}</div>
+            </div>
+            <div>
+              <div className="td-painel-rotulo">Parcela</div>
+              <Text size="2">{parcela(c) || 'Única'}</Text>
+            </div>
+          </div>
+          {c.description && (
+            <div>
+              <div className="td-painel-rotulo">Descrição</div>
+              <Text size="2">{c.description}</Text>
+            </div>
+          )}
+        </div>
+
+        <div className="td-painel-bloco">
+          <Text size="2" weight="bold">Ações</Text>
+          <Flex gap="2" wrap="wrap">
+            {acaoPrincipal(c)}
+            {c.invoiceUrl && (
+              <Button size="1" variant="soft" color="gray" asChild>
+                <a href={c.invoiceUrl} target="_blank" rel="noopener noreferrer">Abrir cobrança</a>
+              </Button>
+            )}
+            {!STATUS_FINALIZADOS.has(c.status ?? '') && (
+              <Button size="1" variant="soft" color="red" onClick={() => setParaCancelar(c)}>Cancelar cobrança</Button>
+            )}
+          </Flex>
+        </div>
+      </>
+    )
+  }
+
   return (
     <Flex direction="column" gap="5">
       <CabecalhoPagina
         titulo="Pagamentos"
         descricao="Cobranças por boleto ou Pix emitidas pelo Asaas para os seus clientes."
         acoes={<>
+          {!estreita && cobrancasOrdenadas.length > 0 && (
+            <Button size="2" variant="soft" color="gray" onClick={() => setAtivoId(ativoId ? null : cobrancasOrdenadas[0].id)}>
+              <PanelRight size={14} aria-hidden="true" />
+              {ativoId ? 'Ocultar painel' : 'Painel lateral'}
+            </Button>
+          )}
           <Button size="2" variant="soft" color="gray" disabled={consulta.isFetching} onClick={atualizar}>Atualizar</Button>
           <Button size="2" onClick={() => setModalNovaAberto(true)}>Nova cobrança</Button>
         </>}
@@ -268,21 +457,30 @@ export default function Pagamentos() {
 
       {!avisoIntegracao && (
         <>
-          <div className="fin-atalhos" role="group" aria-label="Situação">
-            {atalhos.map(a => {
-              const ativo = situacao === a.valor
-              const qtd = contagens?.[a.valor]
-              return (
-                <Button key={a.valor} size="2" radius="full" variant={ativo ? 'soft' : 'outline'} color={ativo ? undefined : 'gray'}
-                  aria-pressed={ativo} onClick={() => setSituacao(a.valor)}>
-                  {a.rotulo}
-                  {qtd === undefined ? null : a.alerta && qtd > 0
-                    ? <Badge color="red" variant="solid" radius="full">{qtd}</Badge>
-                    : <Text size="1" color="gray">{qtd}</Text>}
-                </Button>
-              )
-            })}
-          </div>
+          <BarraViews
+            rotuloGrupo="Situação e views salvas de cobranças"
+            viewsPadrao={viewsPadrao}
+            viewsSalvas={viewsSalvas}
+            ativaId={filtros.view ? `salva:${filtros.view}` : situacao}
+            onSelecionarPadrao={(id) => { setSituacao(id as Situacao); setRowSelection({}) }}
+            onSelecionarSalva={aplicarViewSalva}
+            salvando={salvandoView}
+            onSalvarAtual={async ({ nome, compartilhada }) => {
+              const criada = await criarView({
+                nome,
+                compartilhada,
+                estado: {
+                  filtros: { situacao, forma, vencDe, vencAte, busca },
+                  sorting,
+                },
+              })
+              setFiltros(f => ({ ...f, view: criada.id }))
+            }}
+            onExcluirSalva={async (v) => {
+              await excluirView(v.id)
+              if (filtros.view === v.id) setFiltros(f => ({ ...f, view: '' }))
+            }}
+          />
 
           <LinhaFiltros ativos={[forma, vencDe || vencAte].filter(Boolean).length}>
             <div className="form-campo aj-filtros-busca">
@@ -347,42 +545,47 @@ export default function Pagamentos() {
           ))}
         </ul>
       ) : (
-        <TabelaResponsiva principais={['Cliente', 'Valor']}>
-          <table aria-label="Cobranças" className="pag-tabela">
-            <thead>
-              <tr>
-                <th className="pag-col-venc">Vencimento</th>
-                <th>Cliente</th>
-                <th className="pag-col-valor">Valor</th>
-                <th className="pag-col-forma">Forma</th>
-                <th className="pag-col-situacao">Situação</th>
-                <th className="tabela-acoes pag-col-acoes">Ações</th>
-              </tr>
-            </thead>
-            <tbody>
-              {cobrancas.map(c => (
-                <tr key={c.id}>
-                  <td>
-                    <div className="fin-data">{dataCurta(c.dueDate)}</div>
-                    <div className={classePrazo(c)}>{prazo(c, hoje)}</div>
-                  </td>
-                  <td>
-                    <div className="fin-descricao">{nomeCliente(c)}</div>
-                    {c.description && <div className="fin-secundario pag-descricao" title={c.description}>{c.description}</div>}
-                  </td>
-                  <td className="pag-col-valor">
-                    <span className="fin-valor">{formatarMoeda(c.value)}</span>
-                    {parcela(c) && <div className="fin-secundario">{parcela(c)}</div>}
-                  </td>
-                  <td>{ROTULOS_FORMA[c.billingType ?? ''] ?? c.billingType ?? '—'}</td>
-                  <td>{seloSituacao(c)}</td>
-                  <td className="tabela-acoes"><Flex gap="1" justify="end" align="center">{acaoPrincipal(c)}{menu(c)}</Flex></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </TabelaResponsiva>
+        <SplitViewTabela
+          chave="pagamentos"
+          aberto={Boolean(cobrancaAtiva)}
+          onFechar={() => setAtivoId(null)}
+          posicao={indiceAtivo >= 0 ? indiceAtivo + 1 : undefined}
+          total={cobrancasOrdenadas.length}
+          onAnterior={() => { if (indiceAtivo > 0) setAtivoId(cobrancasOrdenadas[indiceAtivo - 1].id) }}
+          onProximo={() => { if (indiceAtivo >= 0 && indiceAtivo < cobrancasOrdenadas.length - 1) setAtivoId(cobrancasOrdenadas[indiceAtivo + 1].id) }}
+          tituloPainel="Detalhes da cobrança"
+          painel={cobrancaAtiva ? painelLateralCobranca(cobrancaAtiva) : null}
+        >
+          <TabelaDados
+            dados={cobrancasOrdenadas}
+            colunas={colunasTabela}
+            getRowId={c => c.id}
+            ariaLabel="Cobranças"
+            className="pag-tabela"
+            sorting={sorting}
+            ordenacaoManual
+            onSortingChange={atualizador => setSorting(typeof atualizador === 'function' ? atualizador(sorting) : atualizador)}
+            rowSelection={rowSelection}
+            onRowSelectionChange={setRowSelection}
+            habilitarSelecao
+            activeRowId={ativoId}
+            onRowClick={(_, id) => setAtivoId(id)}
+            onLimparSelecao={() => setRowSelection({})}
+            onFecharPainel={() => setAtivoId(null)}
+          />
+        </SplitViewTabela>
       ))}
+
+      <BarraLoteFlutuante
+        quantidade={selecionadas.length}
+        rotuloSingular="cobrança selecionada"
+        rotuloPlural="cobranças selecionadas"
+        onLimpar={() => setRowSelection({})}
+      >
+        <Button size="1" variant="soft" color="gray" onClick={exportarSelecionadas}>
+          <Download size={13} aria-hidden="true" /> Exportar CSV
+        </Button>
+      </BarraLoteFlutuante>
 
       {!carregando && painel && cobrancas.length > 0 && (
         <Flex justify="between" align="center" gap="3" wrap="wrap">

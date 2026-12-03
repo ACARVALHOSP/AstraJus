@@ -16,15 +16,22 @@ export type PublicacaoOab = {
   caso_titulo?: string | null
   triagem?: Triagem | null
   destino?: DestinoPublicacao | null
+  partes_monitoradas?: string[]
 }
 export const ROTULO_STATUS = { nao_tratada: 'Não tratada', tratada: 'Tratada', arquivada: 'Arquivada' }
 export const numeroPublicacao = (p: PublicacaoOab) => String(p.numero_processo || p.dados?.numeroprocessocommascara || p.dados?.numero_processo || '').replace(/\D/g, '')
-export function nomePublicacao(p: PublicacaoOab): string {
+export function polosPublicacao(p: PublicacaoOab): { ativo: string[]; passivo: string[] } {
   const partes = p.dados?.destinatarios ?? []
-  const polo = (valor: string) => [...new Set(partes.filter(x => x.polo?.toUpperCase() === valor).map(x => formatarNomeExibicao(x.nome)).filter(Boolean))].join(' / ')
-  const ativo = polo('A'), passivo = polo('P')
-  if (ativo && passivo) return `${ativo} x ${passivo}`
-  return [ativo && `Polo ativo: ${ativo}`, passivo && `Polo passivo: ${passivo}`].filter(Boolean).join(' · ') || 'Partes não informadas'
+  const extrair = (valor: string) => [
+    ...new Set(partes.filter(x => x.polo?.toUpperCase() === valor).map(x => formatarNomeExibicao(x.nome)).filter(Boolean)),
+  ]
+  return { ativo: extrair('A'), passivo: extrair('P') }
+}
+export function nomePublicacao(p: PublicacaoOab): string {
+  const { ativo, passivo } = polosPublicacao(p)
+  const a = ativo.join(' / '), pa = passivo.join(' / ')
+  if (a && pa) return `${a} x ${pa}`
+  return [a && `Polo ativo: ${a}`, pa && `Polo passivo: ${pa}`].filter(Boolean).join(' · ') || 'Partes não informadas'
 }
 export function urlPublicacao(p: PublicacaoOab) {
   try { const url = new URL(p.dados?.link ?? ''); return ['https:', 'http:'].includes(url.protocol) ? url.href : null } catch { return null }

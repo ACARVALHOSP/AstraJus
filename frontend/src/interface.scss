@@ -19,8 +19,9 @@
   border-radius: 1rem;
   background: var(--red-9);
   color: #fff;
-  font-size: 0.625rem;
+  font-size: var(--font-size-1);
   line-height: 1rem;
+  font-variant-numeric: tabular-nums;
   text-align: center;
 }
 
@@ -285,8 +286,10 @@
 }
 
 .aj-layout-52 {
-  font-size: 1.5rem;
-  font-weight: 600;
+  font-size: var(--aj-kpi-size);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
 }
 
 .aj-layout-53 {

@@ -3603,21 +3603,100 @@ def _consultar_casos_para_vinculo(gestao, termo: str) -> list[dict]:
     return encontrados
 
 
-def _partes_do_advogado_monitorado(publicacao, registro_monitoramentos) -> list[str]:
+def _oab_normalizada(valor) -> str:
+    return polos_mod.so_digitos(valor).lstrip("0")
+
+
+def _advogado_corresponde_oab(adv: dict, oab: str, uf: str) -> bool:
+    interno = adv.get("advogado") if isinstance(adv.get("advogado"), dict) else {}
+    num = _oab_normalizada(adv.get("numero_oab") or interno.get("numero_oab"))
+    adv_uf = str(adv.get("uf_oab") or interno.get("uf_oab") or "").strip().upper()
+    return bool(oab) and num == oab and (not uf or adv_uf == uf)
+
+
+def _polo_do_advogado(adv: dict) -> str | None:
+    interno = adv.get("advogado") if isinstance(adv.get("advogado"), dict) else {}
+    return polos_mod.polo_da_parte(adv.get("polo") or interno.get("polo"))
+
+
+def _oab_monitorada_da_publicacao(publicacao: dict, monitoramentos: dict, advogados: list[dict]) -> tuple[str, str]:
+    """Devolve (oab_normalizada, uf) do monitoramento da publicação, ou do único monitoramento OAB
+    que casa com os advogados da publicação quando a captura foi manual (sem monitoramento_id)."""
+    mon_id = publicacao.get("monitoramento_id") or ""
+    if mon_id:
+        criterio = (monitoramentos.get(mon_id) or {}).get("criterio") or {}
+        return _oab_normalizada(criterio.get("numero_oab")), str(criterio.get("uf_oab") or "").strip().upper()
+    candidatas: set[tuple[str, str]] = set()
+    for mon in monitoramentos.values():
+        criterio = (mon or {}).get("criterio") or {}
+        oab = _oab_normalizada(criterio.get("numero_oab"))
+        uf = str(criterio.get("uf_oab") or "").strip().upper()
+        if oab and any(_advogado_corresponde_oab(a, oab, uf) for a in advogados):
+            candidatas.add((oab, uf))
+    return next(iter(candidatas)) if len(candidatas) == 1 else ("", "")
+
+
+def _partes_do_advogado_monitorado(publicacao, registro_monitoramentos, *, monitoramentos: dict | None = None) -> list[str]:
     """Nomes das partes representadas pelo advogado cuja OAB gerou a captura, ou [] se não der para afirmar.
-    shortcut: o DJEN não liga advogado a polo; só vale quando todos os destinatários são do mesmo polo."""
-    if registro_monitoramentos is None:
+
+    Regras:
+    - A OAB monitorada precisa aparecer em `destinatarioadvogados`.
+    - Se todos os destinatários são do mesmo polo válido (ativo ou passivo), retorna essas partes
+      (exceto se o advogado monitorado informar `polo` explícito contraditório).
+    - Se houver exatamente dois advogados, um da parte ativa e outro da parte passiva (pelo campo
+      `polo` quando existir, ou pela ordem no JSON: 1º = ativo, 2º = passivo, havendo ambos os polos
+      nos destinatários), retorna as partes do polo correspondente à OAB monitorada.
+    - Nos demais casos, só retorna se o advogado monitorado informar campo `polo` explícito inequívoco."""
+    if registro_monitoramentos is None and monitoramentos is None:
         return []
-    criterio = (registro_monitoramentos.carregar().get(publicacao.get("monitoramento_id") or "") or {}).get("criterio") or {}
-    oab, uf = polos_mod.so_digitos(criterio.get("numero_oab")), str(criterio.get("uf_oab") or "").upper()
+    mons = monitoramentos if monitoramentos is not None else registro_monitoramentos.carregar()
     d = publicacao.get("dados") or {}
-    if not oab or not any(polos_mod.so_digitos(a.get("numero_oab")) == oab and (not uf or str(a.get("uf_oab") or "").upper() == uf)
-                          for a in d.get("destinatarioadvogados") or []):
+    advogados = [a for a in (d.get("destinatarioadvogados") or []) if isinstance(a, dict)]
+    oab, uf = _oab_monitorada_da_publicacao(publicacao, mons, advogados)
+    if not oab:
         return []
-    destinatarios = d.get("destinatarios") or []
-    if len({polos_mod.polo_da_parte(p.get("polo")) for p in destinatarios}) != 1:
+    indices = [i for i, a in enumerate(advogados) if _advogado_corresponde_oab(a, oab, uf)]
+    if not indices:
         return []
-    return list(dict.fromkeys(p["nome"].strip() for p in destinatarios if (p.get("nome") or "").strip() and polos_mod.polo_da_parte(p.get("polo"))))
+
+    destinatarios = [p for p in (d.get("destinatarios") or []) if isinstance(p, dict)]
+    polos_dest = {polos_mod.polo_da_parte(p.get("polo")) for p in destinatarios}
+
+    if len(polos_dest) == 1 and None not in polos_dest:
+        polo_unico = next(iter(polos_dest))
+        polos_adv = {_polo_do_advogado(advogados[i]) for i in indices} - {None}
+        if polos_adv and polos_adv != {polo_unico}:
+            return []
+        return list(dict.fromkeys(
+            p["nome"].strip() for p in destinatarios
+            if (p.get("nome") or "").strip() and polos_mod.polo_da_parte(p.get("polo")) == polo_unico
+        ))
+
+    polo_alvo: str | None = None
+    if len(advogados) == 2 and len(indices) == 1:
+        p0, p1 = _polo_do_advogado(advogados[0]), _polo_do_advogado(advogados[1])
+        if p0 and p1:
+            if {p0, p1} == {"ativo", "passivo"}:
+                polo_alvo = p0 if indices[0] == 0 else p1
+        elif p0 or p1:
+            if p0 in ("ativo", "passivo"):
+                p1 = "passivo" if p0 == "ativo" else "ativo"
+            elif p1 in ("ativo", "passivo"):
+                p0 = "passivo" if p1 == "ativo" else "ativo"
+            polo_alvo = p0 if indices[0] == 0 else p1
+        elif {"ativo", "passivo"}.issubset(polos_dest):
+            polo_alvo = "ativo" if indices[0] == 0 else "passivo"
+    else:
+        polos_adv = {_polo_do_advogado(advogados[i]) for i in indices} - {None}
+        if len(polos_adv) == 1:
+            polo_alvo = next(iter(polos_adv))
+
+    if polo_alvo not in ("ativo", "passivo"):
+        return []
+    return list(dict.fromkeys(
+        p["nome"].strip() for p in destinatarios
+        if (p.get("nome") or "").strip() and polos_mod.polo_da_parte(p.get("polo")) == polo_alvo
+    ))
 
 
 def _criar_caso_de_publicacao(gestao, publicacoes, publicacao, dados, usuario_padrao=None, *, rascunho=False, contexto_regras=None,
@@ -3675,6 +3754,7 @@ def _criar_caso_de_publicacao(gestao, publicacoes, publicacao, dados, usuario_pa
                  "orgao_julgador": d.get("nomeOrgao") or d.get("orgao_julgador"),
                  **({"id_orgao": str(d["idOrgao"])} if d.get("idOrgao") else {}),
                  "partes": partes, "advogados": advogados})
+    capa["origens"] = {k: "djen" for k, v in capa.items() if v not in (None, "", [])}
     gestao.salvar_capa_processo(caso["id"], numero, agora=lambda: datetime.now(timezone.utc), **capa)
     publicacoes.vincular_caso(publicacao["hash"], caso["id"])
     return gestao.obter_caso(caso["id"]), None
@@ -3735,7 +3815,11 @@ def _completar_capa_com_datajud(capa: dict) -> dict:
     comuns = _dados_comuns_das_instancias(instancias)
     candidatos = {"assuntos": comuns["assuntos"], "nivel_sigilo": comuns["nivel_sigilo"],
                   **_localidade_por_codigo_ibge(comuns["codigo_municipio"])}
-    return {**capa, **{k: v for k, v in candidatos.items() if capa.get(k) in (None, "", []) and v not in (None, "", [])}}
+    preenchidos = {k: v for k, v in candidatos.items() if capa.get(k) in (None, "", []) and v not in (None, "", [])}
+    if not preenchidos:
+        return capa
+    origens = {**(capa.get("origens") or {}), **{k: "datajud" for k in preenchidos if k not in (capa.get("origens") or {})}}
+    return {**capa, **preenchidos, "origens": origens}
 
 
 async def _montar_capa_via_tribunal(numero: str, tribunal: str) -> tuple[dict | None, dict | None]:
@@ -3766,6 +3850,26 @@ async def _montar_capa_via_tribunal(numero: str, tribunal: str) -> tuple[dict | 
         "tipo_justica": _TIPO_JUSTICA_POR_SEGMENTO.get(segmento),
         "orgao_julgador": instancia.get("orgaoJulgador") or capa_djen.get("orgao_julgador") or resultado.get("orgao_julgador_djen"),
     }
+    valor_causa_dj = next((v for i in instancias if (v := _valor_causa_do_datajud(i.get("datajud") or {})) is not None), None)
+    origens = {
+        "tipo_justica": "cnj",
+        "tribunal": "datajud" if instancia.get("tribunal") else ("djen" if capa_djen.get("tribunal") else "cnj"),
+        "orgao_julgador": "datajud" if instancia.get("orgaoJulgador") else "djen",
+        "id_orgao": "djen",
+        "classe": "datajud" if instancia.get("classe") else "djen",
+        "assuntos": "datajud" if comuns["assuntos"] else "djen",
+        "valor_causa": "datajud" if valor_causa_dj is not None else "djen",
+        "magistrado": "djen",
+        "grau": "datajud",
+        "data_distribuicao": "datajud",
+        "nivel_sigilo": "datajud",
+        "cidade": "datajud",
+        "uf": "datajud",
+        "movimentos": "datajud",
+        "nome_processo": "djen",
+        "partes": "djen",
+        "advogados": "djen",
+    }
     campos = {
         **{k: v for k, v in automaticos.items() if v},
         "tribunal": instancia.get("tribunal") or capa_djen.get("tribunal") or tribunal.upper(),
@@ -3773,8 +3877,7 @@ async def _montar_capa_via_tribunal(numero: str, tribunal: str) -> tuple[dict | 
         "classe": instancia.get("classe") or _caixa_nome(capa_djen.get("classe")),
         # Assunto do DataJud tem precedência; o do texto do DJEN só entra quando o DataJud não traz.
         "assuntos": comuns["assuntos"] or capa_djen.get("assuntos"), "grau": instancia.get("grau"),
-        "valor_causa": next((v for i in instancias if (v := _valor_causa_do_datajud(i.get("datajud") or {})) is not None),
-                            capa_djen.get("valor_causa")),
+        "valor_causa": valor_causa_dj if valor_causa_dj is not None else capa_djen.get("valor_causa"),
         "magistrado": capa_djen.get("magistrado"),
         "data_distribuicao": instancia.get("dataAjuizamento"), "nivel_sigilo": comuns["nivel_sigilo"],
         **({"nome_processo": nome_processo} if nome_processo else {}),
@@ -3784,6 +3887,7 @@ async def _montar_capa_via_tribunal(numero: str, tribunal: str) -> tuple[dict | 
     }
     # Uma fonte sem determinado campo não deve apagar o último valor conhecido.
     campos = {k: v for k, v in campos.items() if v is not None and v != [] and v != "" or k == "datajud"}
+    campos["origens"] = {k: o for k, o in origens.items() if k in campos}
     return campos, None
 
 
@@ -7037,11 +7141,23 @@ class _AutenticacaoBearer:
             )
             caso = self.gestao.obter_caso(caso_id)
             if caso and (caso.get("processos") or [None])[0] == numero:
-                atualizaveis = {k: caso.get(k) for k in ("titulo", "responsavel", "acao", "foro", "autor", "reu", "advogados", "desfecho")}
-                atualizaveis.update({k: v for k, v in {
-                    "titulo": campos.get("nome_processo"), "acao": campos.get("classe"), "foro": campos.get("orgao_julgador"),
-                }.items() if v})
-                self.gestao.atualizar_caso(caso_id, **atualizaveis)
+                vazio = lambda v: not (v or "").strip()
+                titulo_atual = caso.get("titulo")
+                novos = {
+                    k: v for k, v, falta in (
+                        ("titulo", campos.get("nome_processo"), vazio(titulo_atual) or _so_digitos(titulo_atual) == numero),
+                        ("acao", campos.get("classe"), vazio(caso.get("acao"))),
+                        ("foro", campos.get("orgao_julgador"), vazio(caso.get("foro"))),
+                    ) if falta and v
+                }
+                if novos:
+                    atualizaveis = {
+                        k: caso.get(k) for k in (
+                            "titulo", "responsavel", "acao", "foro", "autor", "reu", "advogados", "desfecho", "pasta", "acesso",
+                        )
+                    }
+                    atualizaveis.update(novos)
+                    self.gestao.atualizar_caso(caso_id, **atualizaveis)
             await _json(send, 200, {
                 **capa,
                 **({"aviso": "Capa atualizada com os dados disponíveis no DJEN. Processo não encontrado no DataJud; os dados anteriores foram preservados."}
@@ -7083,9 +7199,11 @@ class _AutenticacaoBearer:
             return
 
         if metodo == "GET":
-            capa = self.gestao.obter_capa_processo(caso_id, numero) or {campo: None for campo in (
-                *self.gestao._CAMPOS_CAPA, "atualizado_em"
-            )}
+            capa = self.gestao.obter_capa_processo(caso_id, numero) or {
+                **{campo: None for campo in (*self.gestao._CAMPOS_CAPA, "atualizado_em", "consultado_em", "editado_em")},
+                "origens": {},
+                "valores_fonte": {},
+            }
             await _json(send, 200, {**_completar_capa_com_datajud(capa), "monitorando": self._processo_monitorando(scope, numero)})
             return
         if metodo == "PATCH":
@@ -7100,7 +7218,7 @@ class _AutenticacaoBearer:
                 return
             campos = {k: v for k, v in dados.items() if k in self._CAMPOS_CAPA_MANUAIS}
             capa = self.gestao.salvar_capa_processo(
-                caso_id, numero, agora=lambda: datetime.now(timezone.utc), **campos,
+                caso_id, numero, agora=lambda: datetime.now(timezone.utc), manual=True, **campos,
             )
             await _json(send, 200, _completar_capa_com_datajud(capa))
             return
@@ -7289,6 +7407,11 @@ class _AutenticacaoBearer:
         total = self.publicacoes.contar(status, data, **filtros)
         pagina = min(pagina, max(1, (total + tamanho - 1) // tamanho))
         publicacoes = self.publicacoes.listar(status, tamanho, (pagina - 1) * tamanho, data, ordem=ordem, **filtros)
+        monitoramentos = self.registro_monitoramentos.carregar() if self.registro_monitoramentos is not None else None
+        excecoes = nomes_mod.Nomes(self.gestao.caminho).excecoes() if self.gestao is not None else None
+        for pub in publicacoes:
+            representadas = _partes_do_advogado_monitorado(pub, self.registro_monitoramentos, monitoramentos=monitoramentos)
+            pub["partes_monitoradas"] = [nomes_mod.normalizar(n, excecoes) for n in representadas] if excecoes is not None else representadas
         await _json(send, 200, {"publicacoes": publicacoes, "total": total,
                               "pagina": pagina, "tamanho": tamanho, "campos_djen": self.publicacoes.campos_djen(),
                               "contagem_status": self.publicacoes.contar_por_status(data, **filtros),

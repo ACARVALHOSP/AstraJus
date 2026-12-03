@@ -1,13 +1,12 @@
-import { ariaSort, BotaoOrdenar, EscolherColunas, ordenarLista, useColunas, useOrdenacao } from '../../OrdenacaoColunas'
 import LinhaFiltros from '../../LinhaFiltros'
 import CabecalhoPagina from '../../CabecalhoPagina'
-import TabelaResponsiva from '../../TabelaResponsiva'
 import AcoesTabela from '../../AcoesTabela'
 import Carregamento from '../../Carregamento'
-import { AlertTriangle, Download, Info, Star } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { AlertTriangle, Copy, Download, Info, PanelRight, Star, Trash2, UserCheck } from 'lucide-react'
+import { useMemo, useRef, useState, useEffect } from 'react'
+import type { ColumnVisibilityState, RowSelectionState, SortingState } from '@tanstack/react-table'
 import { useFiltrosUrl } from '../../api/useFiltrosUrl'
-import { AlertDialog, Badge, Button, Callout, Flex, HoverCard, IconButton, Select, Text, TextField } from '@radix-ui/themes'
+import { AlertDialog, Badge, Button, Callout, DropdownMenu, Flex, HoverCard, IconButton, Select, Text, TextField } from '@radix-ui/themes'
 import { useCliente } from '../../api/ClienteContext'
 import { baixarCsv } from '../../utils/csv'
 import type { PoloCliente } from '../../utils/polos'
@@ -21,7 +20,24 @@ import { diasEntreDatas, formatarNomeExibicao, formatarNumeroCNJ, hojeIso } from
 import { alternarCasoFavorito, ehCasoFavorito, EVENTO_PREFERENCIAS } from '../../utils/listasRapidas'
 import { siglaTribunalPorNumero } from '../../utils/tribunalPorNumero'
 import { useEstreita } from '../../utils/useEstreita'
+import {
+  BarraLoteFlutuante,
+  BarraViews,
+  lerColunasOcultas,
+  lerOrdenacao,
+  SeletorColunasTabela,
+  serializarColunasOcultas,
+  serializarOrdenacao,
+  SplitViewTabela,
+  TabelaDados,
+  useViewsSalvas,
+  type ColunaMeta,
+  type ColunaTabela,
+  type ViewPadrao,
+  type ViewSalva,
+} from '../../tabela'
 import NovoProcessoModal from './NovoProcessoModal'
+import ProcessosAConfirmar from './ProcessosAConfirmar'
 import './lista-casos.scss'
 
 export type Caso = {
@@ -64,6 +80,14 @@ const ROTULO_DESFECHO: Record<string, string> = {
 const ROTULO_TIPO: Record<string, string> = { tarefa: 'Tarefa', prazo: 'Prazo', audiencia: 'Audiência', reuniao: 'Reunião', outro: 'Outro' }
 const DIAS_PARADO = 90
 const POR_PAGINA = 20
+const ORDEM_PADRAO: SortingState = [{ id: 'proximo', desc: false }]
+const COLUNAS_OCULTAS_PADRAO = ['responsavel', 'compromisso']
+const COLUNAS_OPCIONAIS = [
+  { id: 'cliente', rotulo: 'Cliente' },
+  { id: 'responsavel', rotulo: 'Responsável' },
+  { id: 'compromisso', rotulo: 'Próximo compromisso' },
+  { id: 'movimentacao', rotulo: 'Última movimentação' },
+]
 
 function formatarClasse(valor?: string): string {
   const siglas = new Set(['CNJ', 'STF', 'STJ', 'TST', 'TRT', 'TRF', 'TJ', 'OAB', 'INSS', 'FGTS', 'ICMS', 'IPI', 'IPTU', 'ISS', 'IRPF', 'IRPJ', 'CPC', 'CPP', 'CLT', 'CDC', 'ECA', 'CTN', 'JEC', 'JEFAZ'])
@@ -96,8 +120,6 @@ const parado = (c: Caso, hoje: string) => !encerrado(c) && Boolean(c.ultima_movi
 
 const SEM_CLIENTES: Cliente[] = []
 
-import ProcessosAConfirmar from './ProcessosAConfirmar'
-
 export default function ListaCasos({ onAbrir }: { onAbrir: (id: string) => void }) {
   const { avisar } = useAvisos()
   const { cliente } = useCliente()
@@ -114,9 +136,19 @@ export default function ListaCasos({ onAbrir }: { onAbrir: (id: string) => void 
   const [erroAcao, setErroAcao] = useState<string | null>(null)
   const erroConsulta = consultaCasos.error ?? consultaClientes.error
   const erro = erroAcao ?? (erroConsulta ? (erroConsulta instanceof ErroMCP ? erroConsulta.message : 'Falha ao carregar.') : null)
-  // Filtros e página na URL ("#/casos?atalho=atrasado&busca=silva"): recarregar ou compartilhar mantém a lista.
+
+  // Estado da tabela sincronizado com URL via nuqs parsers + hash router
   const [filtros, setFiltros] = useFiltrosUrl('casos',
-    { busca: '', atalho: 'andamento', responsavel: '', tribunal: '', pagina: '1' },
+    {
+      busca: '',
+      atalho: 'andamento',
+      responsavel: '',
+      tribunal: '',
+      pagina: '1',
+      ordem: serializarOrdenacao(ORDEM_PADRAO),
+      colunas: COLUNAS_OCULTAS_PADRAO.join(','),
+      view: '',
+    },
     {
       normalizar: f => ({
         ...f,
@@ -124,18 +156,34 @@ export default function ListaCasos({ onAbrir }: { onAbrir: (id: string) => void 
         pagina: /^[1-9]\d{0,4}$/.test(f.pagina) ? f.pagina : '1',
       }),
     })
-  const busca = filtros.busca, atalho = filtros.atalho as Atalho, responsavel = filtros.responsavel, tribunal = filtros.tribunal
+
+  const busca = filtros.busca
+  const atalho = filtros.atalho as Atalho
+  const responsavel = filtros.responsavel
+  const tribunal = filtros.tribunal
   const pagina = Number(filtros.pagina)
-  const setBusca = (v: string) => setFiltros(f => ({ ...f, busca: v }))
-  const setAtalho = (v: Atalho) => setFiltros(f => ({ ...f, atalho: v }))
-  const setResponsavel = (v: string) => setFiltros(f => ({ ...f, responsavel: v }))
-  const setTribunal = (v: string) => setFiltros(f => ({ ...f, tribunal: v }))
+
+  const sorting = useMemo(() => lerOrdenacao(filtros.ordem, ORDEM_PADRAO), [filtros.ordem])
+  const columnVisibility = useMemo<ColumnVisibilityState>(
+    () => lerColunasOcultas(filtros.colunas, COLUNAS_OCULTAS_PADRAO),
+    [filtros.colunas],
+  )
+
+  const setBusca = (v: string) => setFiltros(f => ({ ...f, busca: v, pagina: '1', view: '' }))
+  const setAtalho = (v: Atalho) => setFiltros(f => ({ ...f, atalho: v, pagina: '1', view: '' }))
+  const setResponsavel = (v: string) => setFiltros(f => ({ ...f, responsavel: v, pagina: '1', view: '' }))
+  const setTribunal = (v: string) => setFiltros(f => ({ ...f, tribunal: v, pagina: '1', view: '' }))
   const setPagina = (v: number) => setFiltros(f => ({ ...f, pagina: String(v) }))
-  const { ordem, alternar: alternarOrdem, definir: definirOrdem } = useOrdenacao('processos', { campo: 'proximo', direcao: 'asc' })
-  const colunas = useColunas('processos', [
-    { chave: 'cliente', rotulo: 'Cliente' }, { chave: 'responsavel', rotulo: 'Responsável' },
-    { chave: 'compromisso', rotulo: 'Próximo compromisso' }, { chave: 'movimentacao', rotulo: 'Última movimentação' },
-  ], ['responsavel', 'compromisso'])
+  const setSorting = (nova: SortingState) => setFiltros(f => ({ ...f, ordem: serializarOrdenacao(nova.length ? nova : ORDEM_PADRAO), pagina: '1' }))
+  const setColumnVisibility = (nova: ColumnVisibilityState) => setFiltros(f => ({ ...f, colunas: serializarColunasOcultas(nova) }))
+
+  const { views: viewsSalvas, criarView, criando: salvandoView, excluirView } = useViewsSalvas('casos')
+
+  const [rowSelection, setRowSelection] = useState<RowSelectionState>({})
+  const [ativoId, setAtivoId] = useState<string | null>(null)
+  const [operandoLote, setOperandoLote] = useState(false)
+  const [confirmarExcluirLote, setConfirmarExcluirLote] = useState(false)
+
   const [, setVersaoFavoritos] = useState(0)
   const [paraExcluir, setParaExcluir] = useState<Caso | null>(null)
   const [excluindo, setExcluindo] = useState(false)
@@ -165,6 +213,7 @@ export default function ListaCasos({ onAbrir }: { onAbrir: (id: string) => void 
     try {
       await enviarJson(cliente, `/casos/${paraExcluir.id}`, {}, 'DELETE')
       queryClient.setQueryData(['casos', cliente?.token], (atual: Caso[] | undefined) => atual?.filter((c) => c.id !== paraExcluir.id))
+      if (ativoId === paraExcluir.id) setAtivoId(null)
       setErroAcao(null)
       setParaExcluir(null)
     } catch (e) {
@@ -174,11 +223,10 @@ export default function ListaCasos({ onAbrir }: { onAbrir: (id: string) => void 
     }
   }
 
-  const normalizar = (texto: string) => texto.normalize('NFD').replace(/[̀-ͯ]/g, '').toLocaleLowerCase('pt-BR').trim()
+  const normalizar = (texto: string) => texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR').trim()
   const termo = normalizar(busca)
   const numeroFiltro = /^[\d.\-/\s]+$/.test(busca) ? busca.replace(/\D/g, '') : ''
 
-  // Busca, responsável e tribunal valem para todos os atalhos (e para seus contadores).
   const filtrados = useMemo(() => (casos ?? []).filter((c) => {
     if (responsavel && (c.responsavel || '') !== responsavel) return false
     if (tribunal && !(c.processos ?? []).some(n => siglaTribunalPorNumero(n) === tribunal)) return false
@@ -201,31 +249,58 @@ export default function ListaCasos({ onAbrir }: { onAbrir: (id: string) => void 
   }
   const contagem = (a: Atalho) => filtrados.filter(c => noAtalho(c, a)).length
 
-  // Ordem pelo cabeçalho da tabela (ou pela lista "Ordenar por" no celular). Sem compromisso ou
-  // sem movimentação ficam sempre no fim; empates seguem pelo título.
-  const ordenados = ordenarLista(
-    [...filtrados.filter(c => noAtalho(c, atalho))].sort((a, b) => normalizar(a.titulo || '').localeCompare(normalizar(b.titulo || ''), 'pt-BR')),
-    ordem, {
-      titulo: c => normalizar(c.titulo || ''),
-      numero: c => c.processos?.[0] ?? '',
-      cliente: c => normalizar(nomeCliente(c.cliente_id)),
-      responsavel: c => normalizar(c.responsavel || ''),
-      proximo: c => c.proximo_compromisso?.data ?? null,
-      movimentacao: c => c.ultima_movimentacao_data ?? null,
-      recente: c => c.ultima_movimentacao ?? null,
+  // Ordenação determinística compatível com o estado SortingState do TanStack Table
+  const ordenados = useMemo(() => {
+    const base = [...filtrados.filter(c => noAtalho(c, atalho))]
+    const regra = sorting[0] ?? ORDEM_PADRAO[0]
+    const fator = regra.desc ? -1 : 1
+    const acessar = (c: Caso): string | null => {
+      switch (regra.id) {
+        case 'titulo': return normalizar(c.titulo || '')
+        case 'numero': return c.processos?.[0] ?? ''
+        case 'cliente': return normalizar(nomeCliente(c.cliente_id))
+        case 'responsavel': return normalizar(c.responsavel || '')
+        case 'compromisso':
+        case 'proximo': return c.proximo_compromisso?.data ?? null
+        case 'movimentacao': return c.ultima_movimentacao_data ?? null
+        case 'recente': return c.ultima_movimentacao ?? null
+        default: return normalizar(c.titulo || '')
+      }
+    }
+    return base.sort((a, b) => {
+      const va = acessar(a)
+      const vb = acessar(b)
+      const vazioA = !va
+      const vazioB = !vb
+      if (vazioA || vazioB) return vazioA === vazioB ? normalizar(a.titulo || '').localeCompare(normalizar(b.titulo || ''), 'pt-BR') : vazioA ? 1 : -1
+      return va.localeCompare(vb, 'pt-BR', { sensitivity: 'base', numeric: true }) * fator
+        || normalizar(a.titulo || '').localeCompare(normalizar(b.titulo || ''), 'pt-BR')
     })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filtrados, atalho, sorting, hoje, clientes])
 
   const totalPaginas = Math.max(1, Math.ceil(ordenados.length / POR_PAGINA))
   const paginaAtual = Math.min(pagina, totalPaginas)
-  const visiveis = ordenados.slice((paginaAtual - 1) * POR_PAGINA, paginaAtual * POR_PAGINA)
+  const visiveis = useMemo(
+    () => ordenados.slice((paginaAtual - 1) * POR_PAGINA, paginaAtual * POR_PAGINA),
+    [ordenados, paginaAtual],
+  )
   const responsaveis = useMemo(() => [...new Set((casos ?? []).map(c => c.responsavel).filter((r): r is string => Boolean(r)))].sort(), [casos])
   const tribunais = useMemo(() => [...new Set((casos ?? []).flatMap(c => (c.processos ?? []).map(n => siglaTribunalPorNumero(n))).filter((t): t is string => Boolean(t)))].sort(), [casos])
   const filtrosAtivos = Boolean(busca || responsavel || tribunal)
 
-  function mudarFiltro(acao: () => void) { acao(); setPagina(1) }
+  const selecionadosIds = useMemo(() => Object.keys(rowSelection).filter(id => rowSelection[id]), [rowSelection])
+  const selecionadosCasos = useMemo(() => {
+    const mapa = new Map((casos ?? []).map(c => [c.id, c]))
+    return selecionadosIds.map(id => mapa.get(id)).filter((c): c is Caso => Boolean(c))
+  }, [casos, selecionadosIds])
+
+  const indiceAtivo = visiveis.findIndex(c => c.id === ativoId)
+  const casoAtivo = indiceAtivo >= 0 ? visiveis[indiceAtivo] : null
+
   const dataBr = (iso?: string | null) => (iso ? iso.slice(0, 10).split('-').reverse().join('/') : '')
-  function exportar() {
-    if (!ordenados.length) { avisar({ tipo: 'info', texto: 'Não há processos nesta lista para exportar.' }); return }
+  function exportarLista(alvo: Caso[]) {
+    if (!alvo.length) { avisar({ tipo: 'info', texto: 'Não há processos nesta lista para exportar.' }); return }
     baixarCsv('processos', [
       { titulo: 'Processo', valor: c => c.titulo },
       { titulo: 'Cliente', valor: c => nomeCliente(c.cliente_id) },
@@ -238,17 +313,90 @@ export default function ListaCasos({ onAbrir }: { onAbrir: (id: string) => void 
       { titulo: 'Descrição da movimentação', valor: c => c.ultima_movimentacao_descricao },
       { titulo: 'Próximo compromisso', valor: c => (c.proximo_compromisso ? `${dataBr(c.proximo_compromisso.data)} - ${c.proximo_compromisso.titulo}` : '') },
       { titulo: 'Publicações a revisar', valor: c => c.publicacoes_a_revisar ?? 0 },
-    ], ordenados)
-    avisar({ texto: `${ordenados.length} processo(s) exportado(s).` })
+    ], alvo)
+    avisar({ texto: `${alvo.length} processo(s) exportado(s).` })
   }
 
-  const atalhos: Array<{ valor: Atalho; rotulo: string; alerta?: boolean; icone?: boolean }> = [
-    { valor: 'andamento', rotulo: 'Em andamento' },
-    { valor: 'revisar', rotulo: 'Publicação a revisar', alerta: true },
-    { valor: 'atrasado', rotulo: 'Prazo atrasado', alerta: true },
-    { valor: 'parado', rotulo: `Sem movimentação há ${DIAS_PARADO} dias` },
-    { valor: 'encerrados', rotulo: 'Encerrados' },
-    { valor: 'favoritos', rotulo: 'Favoritos', icone: true },
+  async function atribuirResponsavelLote(novoResp: string) {
+    if (!selecionadosCasos.length) return
+    setOperandoLote(true)
+    try {
+      const resultados = await Promise.allSettled(
+        selecionadosCasos.map(c => enviarJson(cliente, `/casos/${c.id}`, { responsavel: novoResp }, 'PATCH')),
+      )
+      const ok = resultados.filter(r => r.status === 'fulfilled').length
+      queryClient.setQueryData(['casos', cliente?.token], (atual: Caso[] | undefined) =>
+        atual?.map(c => selecionadosIds.includes(c.id) ? { ...c, responsavel: novoResp } : c),
+      )
+      setRowSelection({})
+      avisar({ texto: `${ok} processo(s) atribuído(s) a ${novoResp ? nomePessoa(novoResp) : 'sem responsável'}.` })
+    } finally {
+      setOperandoLote(false)
+    }
+  }
+
+  async function alterarDesfechoLote(novoDesfecho: string) {
+    if (!selecionadosCasos.length) return
+    setOperandoLote(true)
+    try {
+      const resultados = await Promise.allSettled(
+        selecionadosCasos.map(c => enviarJson(cliente, `/casos/${c.id}`, { desfecho: novoDesfecho }, 'PATCH')),
+      )
+      const ok = resultados.filter(r => r.status === 'fulfilled').length
+      queryClient.setQueryData(['casos', cliente?.token], (atual: Caso[] | undefined) =>
+        atual?.map(c => selecionadosIds.includes(c.id) ? { ...c, desfecho: novoDesfecho || undefined } : c),
+      )
+      setRowSelection({})
+      avisar({ texto: `Situação atualizada em ${ok} processo(s).` })
+    } finally {
+      setOperandoLote(false)
+    }
+  }
+
+  async function excluirLote() {
+    if (!selecionadosCasos.length) return
+    setOperandoLote(true)
+    try {
+      const resultados = await Promise.allSettled(
+        selecionadosCasos.map(c => enviarJson(cliente, `/casos/${c.id}`, {}, 'DELETE')),
+      )
+      const removidos = new Set<string>()
+      resultados.forEach((r, i) => { if (r.status === 'fulfilled') removidos.add(selecionadosCasos[i].id) })
+      queryClient.setQueryData(['casos', cliente?.token], (atual: Caso[] | undefined) =>
+        atual?.filter(c => !removidos.has(c.id)),
+      )
+      if (ativoId && removidos.has(ativoId)) setAtivoId(null)
+      setRowSelection({})
+      setConfirmarExcluirLote(false)
+      avisar({ texto: `${removidos.size} processo(s) excluído(s).` })
+    } finally {
+      setOperandoLote(false)
+    }
+  }
+
+  function aplicarViewSalva(view: ViewSalva) {
+    const f = view.estado.filtros ?? {}
+    setFiltros(atual => ({
+      ...atual,
+      atalho: f.atalho ?? 'andamento',
+      busca: f.busca ?? '',
+      responsavel: f.responsavel ?? '',
+      tribunal: f.tribunal ?? '',
+      ordem: view.estado.sorting ? serializarOrdenacao(view.estado.sorting) : atual.ordem,
+      colunas: view.estado.columnVisibility ? serializarColunasOcultas(view.estado.columnVisibility) : atual.colunas,
+      pagina: '1',
+      view: view.id,
+    }))
+    setRowSelection({})
+  }
+
+  const viewsPadrao: ViewPadrao[] = [
+    { id: 'andamento', rotulo: 'Em andamento', contagem: contagem('andamento') },
+    { id: 'revisar', rotulo: 'Publicação a revisar', contagem: contagem('revisar'), alerta: true },
+    { id: 'atrasado', rotulo: 'Prazo atrasado', contagem: contagem('atrasado'), alerta: true },
+    { id: 'parado', rotulo: `Sem movimentação há ${DIAS_PARADO} dias`, contagem: contagem('parado') },
+    { id: 'encerrados', rotulo: 'Encerrados', contagem: contagem('encerrados') },
+    { id: 'favoritos', rotulo: 'Favoritos', contagem: contagem('favoritos'), icone: <Star size={14} aria-hidden="true" /> },
   ]
 
   function selosDe(c: Caso) {
@@ -265,7 +413,6 @@ export default function ListaCasos({ onAbrir }: { onAbrir: (id: string) => void 
       ? <Badge color="red" variant="soft">{c.publicacoes_a_revisar} publicaç{c.publicacoes_a_revisar === 1 ? 'ão' : 'ões'} a revisar</Badge>
       : null
   }
-  // Na tabela os detalhes secundários ficam no hover-card (desktop); alertas ficam sempre na linha.
   function detalhesCard(c: Caso) {
     const p = c.proximo_compromisso
     const adicionais = (c.clientes_adicionais ?? []).map(id => formatarNomeExibicao(nomeCliente(id))).filter(Boolean)
@@ -383,10 +530,150 @@ export default function ListaCasos({ onAbrir }: { onAbrir: (id: string) => void 
   function menu(c: Caso) {
     const numero = c.processos?.[0]
     return <AcoesTabela rotulo={c.titulo || 'processo'} acoes={[
+      { texto: 'Ver no painel lateral', executar: () => setAtivoId(c.id) },
       { texto: 'Abrir processo', executar: () => onAbrir(c.id) },
       ...(numero ? [{ texto: 'Consultar no DataJud', executar: () => irPara('processo', { tribunal: siglaTribunalPorNumero(numero) ?? '', numero_processo: numero }) }] : []),
       { texto: 'Excluir', executar: () => setParaExcluir(c), perigo: true },
     ]} />
+  }
+
+  const colunasTabela: ColunaTabela<Caso>[] = [
+    {
+      id: 'favorito',
+      enableSorting: false,
+      enableHiding: false,
+      header: () => <span className="aj-sr-only">Favorito</span>,
+      meta: { controle: true } satisfies ColunaMeta,
+      cell: ({ row }) => estrela(row.original),
+    },
+    {
+      id: 'titulo',
+      header: 'Título',
+      enableHiding: false,
+      cell: ({ row }) => titulo(row.original, true),
+    },
+    {
+      id: 'numero',
+      header: 'Nº do processo',
+      enableHiding: false,
+      meta: { className: 'casos-col-numero' } satisfies ColunaMeta,
+      cell: ({ row }) => numeros(row.original, true),
+    },
+    {
+      id: 'cliente',
+      header: 'Cliente',
+      meta: { className: 'casos-col-cliente' } satisfies ColunaMeta,
+      cell: ({ row }) => clienteCelula(row.original),
+    },
+    {
+      id: 'responsavel',
+      header: 'Responsável',
+      meta: { className: 'casos-col-resp' } satisfies ColunaMeta,
+      cell: ({ row }) => row.original.responsavel
+        ? <span>{nomePessoa(row.original.responsavel)}</span>
+        : <Text size="1" color="gray">Sem responsável</Text>,
+    },
+    {
+      id: 'compromisso',
+      header: 'Compromisso',
+      meta: { className: 'casos-col-comp' } satisfies ColunaMeta,
+      cell: ({ row }) => compromisso(row.original),
+    },
+    {
+      id: 'movimentacao',
+      header: 'Movimentação',
+      meta: { className: 'casos-col-mov' } satisfies ColunaMeta,
+      cell: ({ row }) => (
+        <>
+          {movimentacao(row.original)}
+          {columnVisibility.compromisso === false && row.original.proximo_compromisso && atrasado(row.original, hoje) && (
+            <div className="casos-secundario casos-alerta">Prazo {dataCurta(row.original.proximo_compromisso.data)} · atrasado</div>
+          )}
+        </>
+      ),
+    },
+    {
+      id: 'acoes',
+      header: 'Ações',
+      enableSorting: false,
+      enableHiding: false,
+      meta: { acoes: true, className: 'casos-col-acoes' } satisfies ColunaMeta,
+      cell: ({ row }) => menu(row.original),
+    },
+  ]
+
+  function painelLateralCaso(c: Caso) {
+    const listaNums = c.processos ?? []
+    const adicionais = (c.clientes_adicionais ?? []).map(id => formatarNomeExibicao(nomeCliente(id))).filter(Boolean)
+    return (
+      <>
+        <Flex direction="column" gap="2">
+          <Flex align="center" gap="1" wrap="wrap">
+            {selosDe(c)}
+            {revisarBadge(c)}
+            {atrasado(c, hoje) && <Badge color="red" variant="soft">Prazo atrasado</Badge>}
+          </Flex>
+          <Flex align="start" justify="between" gap="2">
+            <Text size="3" weight="bold">{c.titulo ? formatarNomeExibicao(c.titulo) : '(sem título)'}</Text>
+            {estrela(c)}
+          </Flex>
+          {listaNums.map(n => (
+            <Flex key={n} align="center" gap="2">
+              <button
+                type="button"
+                className="casos-link casos-numero"
+                onClick={() => irPara('processo', { tribunal: siglaTribunalPorNumero(n) ?? '', numero_processo: n })}
+              >
+                {formatarNumeroCNJ(n)}
+              </button>
+              <IconButton
+                type="button"
+                size="1"
+                variant="ghost"
+                color="gray"
+                aria-label="Copiar número CNJ"
+                onClick={() => void navigator.clipboard?.writeText(formatarNumeroCNJ(n)).then(() => avisar({ texto: 'Número copiado.' }))}
+              >
+                <Copy size={12} aria-hidden="true" />
+              </IconButton>
+            </Flex>
+          ))}
+        </Flex>
+
+        <div className="td-painel-bloco">
+          <div className="td-painel-grade">
+            <div>
+              <div className="td-painel-rotulo">Cliente</div>
+              <Text size="2" weight="medium">{formatarNomeExibicao(nomeCliente(c.cliente_id)) || 'Sem cliente'}</Text>
+              {adicionais.length > 0 && <Text as="div" size="1" color="gray">+ {adicionais.join('; ')}</Text>}
+            </div>
+            <div>
+              <div className="td-painel-rotulo">Responsável</div>
+              <Text size="2" weight="medium">{c.responsavel ? nomePessoa(c.responsavel) : 'Sem responsável'}</Text>
+            </div>
+            <div>
+              <div className="td-painel-rotulo">Ação</div>
+              <Text size="2">{c.acao ? formatarClasse(c.acao) : 'Não informada'}</Text>
+            </div>
+            <div>
+              <div className="td-painel-rotulo">Órgão / Foro</div>
+              <Text size="2">{c.foro || 'Não informado'}</Text>
+            </div>
+          </div>
+          {c.pasta && <Text size="1" color="gray">Pasta: {c.pasta}</Text>}
+        </div>
+
+        <div className="td-painel-bloco">
+          <Text size="2" weight="bold">Próximo compromisso</Text>
+          <div>{compromisso(c)}</div>
+        </div>
+
+        <div className="td-painel-bloco">
+          <Text size="2" weight="bold">Última movimentação</Text>
+          <div>{movimentacao(c)}</div>
+        </div>
+      </>
+    )
   }
 
   return (
@@ -398,7 +685,13 @@ export default function ListaCasos({ onAbrir }: { onAbrir: (id: string) => void 
           focavel
           descricao="Cadastros, atividades e acompanhamento do escritório."
           acoes={<>
-            <Button size="2" variant="soft" color="gray" onClick={exportar}><Download size={14} aria-hidden="true" />Exportar CSV</Button>
+            {!estreita && visiveis.length > 0 && (
+              <Button size="2" variant="soft" color="gray" onClick={() => setAtivoId(ativoId ? null : (visiveis[0]?.id ?? null))}>
+                <PanelRight size={14} aria-hidden="true" />
+                {ativoId ? 'Ocultar painel' : 'Painel lateral'}
+              </Button>
+            )}
+            <Button size="2" variant="soft" color="gray" onClick={() => exportarLista(ordenados)}><Download size={14} aria-hidden="true" />Exportar CSV</Button>
             <Button ref={botaoNovo} size="2" onClick={() => setModalNovoAberto(true)}>Novo processo</Button>
           </>}
         />
@@ -413,29 +706,41 @@ export default function ListaCasos({ onAbrir }: { onAbrir: (id: string) => void 
           </Callout.Root>
         )}
 
-        <div className="casos-atalhos" role="group" aria-label="Situação dos processos">
-          {atalhos.map(a => {
-            const ativo = atalho === a.valor, qtd = contagem(a.valor)
-            return (
-              <Button key={a.valor} size="2" radius="full" variant={ativo ? 'soft' : 'outline'} color={ativo ? undefined : 'gray'}
-                aria-pressed={ativo} onClick={() => mudarFiltro(() => setAtalho(a.valor))}>
-                {a.icone && <Star size={14} aria-hidden="true" />}
-                {a.rotulo}
-                {a.alerta && qtd > 0 ? <Badge color="red" variant="solid" radius="full">{qtd}</Badge> : <Text size="1" color="gray">{qtd}</Text>}
-              </Button>
-            )
-          })}
-        </div>
+        <BarraViews
+          rotuloGrupo="Situação e views salvas de processos"
+          viewsPadrao={viewsPadrao}
+          viewsSalvas={viewsSalvas}
+          ativaId={filtros.view ? `salva:${filtros.view}` : atalho}
+          onSelecionarPadrao={(id) => { setAtalho(id as Atalho); setRowSelection({}) }}
+          onSelecionarSalva={aplicarViewSalva}
+          salvando={salvandoView}
+          onSalvarAtual={async ({ nome, compartilhada }) => {
+            const criada = await criarView({
+              nome,
+              compartilhada,
+              estado: {
+                filtros: { atalho, busca, responsavel, tribunal },
+                sorting,
+                columnVisibility,
+              },
+            })
+            setFiltros(f => ({ ...f, view: criada.id }))
+          }}
+          onExcluirSalva={async (v) => {
+            await excluirView(v.id)
+            if (filtros.view === v.id) setFiltros(f => ({ ...f, view: '' }))
+          }}
+        />
 
         <LinhaFiltros ativos={[responsavel, tribunal].filter(Boolean).length}>
           <div className="form-campo aj-filtros-busca">
             <label className="form-campo-label" htmlFor="casos-busca">Buscar</label>
             <TextField.Root id="casos-busca" type="search" placeholder="Título, cliente, parte, número ou pasta" autoComplete="off"
-              value={busca} onChange={(e) => mudarFiltro(() => setBusca(e.target.value))} />
+              value={busca} onChange={(e) => setBusca(e.target.value)} />
           </div>
           <div className="form-campo">
             <label className="form-campo-label" id="casos-resp-rotulo">Responsável</label>
-            <Select.Root value={responsavel || '__todos__'} onValueChange={v => mudarFiltro(() => setResponsavel(v === '__todos__' ? '' : v))}>
+            <Select.Root value={responsavel || '__todos__'} onValueChange={v => setResponsavel(v === '__todos__' ? '' : v)}>
               <Select.Trigger aria-labelledby="casos-resp-rotulo" />
               <Select.Content>
                 <Select.Item value="__todos__">Todos os responsáveis</Select.Item>
@@ -445,7 +750,7 @@ export default function ListaCasos({ onAbrir }: { onAbrir: (id: string) => void 
           </div>
           <div className="form-campo">
             <label className="form-campo-label" id="casos-tribunal-rotulo">Tribunal</label>
-            <Select.Root value={tribunal || '__todos__'} onValueChange={v => mudarFiltro(() => setTribunal(v === '__todos__' ? '' : v))}>
+            <Select.Root value={tribunal || '__todos__'} onValueChange={v => setTribunal(v === '__todos__' ? '' : v)}>
               <Select.Trigger aria-labelledby="casos-tribunal-rotulo" />
               <Select.Content>
                 <Select.Item value="__todos__">Todos os tribunais</Select.Item>
@@ -455,7 +760,10 @@ export default function ListaCasos({ onAbrir }: { onAbrir: (id: string) => void 
           </div>
           <div className="form-campo">
             <label className="form-campo-label" id="casos-ordem-rotulo">Ordenar por</label>
-            <Select.Root value={ordem.campo} onValueChange={v => definirOrdem({ campo: v, direcao: v === 'movimentacao' || v === 'recente' ? 'desc' : 'asc' })}>
+            <Select.Root
+              value={sorting[0]?.id ?? 'proximo'}
+              onValueChange={v => setSorting([{ id: v, desc: v === 'movimentacao' || v === 'recente' }])}
+            >
               <Select.Trigger aria-labelledby="casos-ordem-rotulo" />
               <Select.Content>
                 <Select.Item value="proximo">Próximo compromisso</Select.Item>
@@ -465,8 +773,12 @@ export default function ListaCasos({ onAbrir }: { onAbrir: (id: string) => void 
               </Select.Content>
             </Select.Root>
           </div>
-          {filtrosAtivos && <Button size="2" variant="soft" color="gray" onClick={() => mudarFiltro(() => { setBusca(''); setResponsavel(''); setTribunal('') })}>Limpar filtros</Button>}
-          {!estreita && <div className="aj-filtros-botao"><EscolherColunas colunas={colunas} /></div>}
+          {filtrosAtivos && <Button size="2" variant="soft" color="gray" onClick={() => setFiltros(f => ({ ...f, busca: '', responsavel: '', tribunal: '', pagina: '1', view: '' }))}>Limpar filtros</Button>}
+          {!estreita && (
+            <div className="aj-filtros-botao">
+              <SeletorColunasTabela colunas={COLUNAS_OPCIONAIS} visibilidade={columnVisibility} onChange={setColumnVisibility} />
+            </div>
+          )}
         </LinhaFiltros>
 
         <div aria-live="polite">
@@ -517,40 +829,41 @@ export default function ListaCasos({ onAbrir }: { onAbrir: (id: string) => void 
                 ))}
               </ul>
             ) : (
-              <TabelaResponsiva principais={['Título', 'Nº do processo']} larguraCompacta={1000}>
-                <table aria-label="Processos" className="casos-tabela-nova">
-                  <thead>
-                    <tr>
-                      <th className="tabela-controle" aria-label="Favorito" />
-                      <th aria-sort={ariaSort('titulo', ordem)}><BotaoOrdenar campo="titulo" ordem={ordem} onOrdenar={alternarOrdem}>Título</BotaoOrdenar></th>
-                      <th className="casos-col-numero" aria-sort={ariaSort('numero', ordem)}><BotaoOrdenar campo="numero" ordem={ordem} onOrdenar={alternarOrdem}>Nº do processo</BotaoOrdenar></th>
-                      {colunas.visivel('cliente') && <th className="casos-col-cliente" aria-sort={ariaSort('cliente', ordem)}><BotaoOrdenar campo="cliente" ordem={ordem} onOrdenar={alternarOrdem}>Cliente</BotaoOrdenar></th>}
-                      {colunas.visivel('responsavel') && <th className="casos-col-resp" aria-sort={ariaSort('responsavel', ordem)}><BotaoOrdenar campo="responsavel" ordem={ordem} onOrdenar={alternarOrdem}>Responsável</BotaoOrdenar></th>}
-                      {colunas.visivel('compromisso') && <th className="casos-col-comp" aria-sort={ariaSort('proximo', ordem)}><BotaoOrdenar campo="proximo" ordem={ordem} onOrdenar={alternarOrdem}>Compromisso</BotaoOrdenar></th>}
-                      {colunas.visivel('movimentacao') && <th className="casos-col-mov" aria-sort={ariaSort('movimentacao', ordem)}><BotaoOrdenar campo="movimentacao" ordem={ordem} onOrdenar={alternarOrdem}>Movimentação</BotaoOrdenar></th>}
-                      <th className="tabela-acoes casos-col-acoes">Ações</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {visiveis.map(c => (
-                      <tr key={c.id}>
-                        <td className="tabela-controle">{estrela(c)}</td>
-                        <td>{titulo(c, true)}</td>
-                        <td>{numeros(c, true)}</td>
-                        {colunas.visivel('cliente') && <td>{clienteCelula(c)}</td>}
-                        {colunas.visivel('responsavel') && <td>
-                          {c.responsavel ? (
-                            <span>{nomePessoa(c.responsavel)}</span>
-                          ) : <Text size="1" color="gray">Sem responsável</Text>}
-                        </td>}
-                        {colunas.visivel('compromisso') && <td>{compromisso(c)}</td>}
-                        {colunas.visivel('movimentacao') && <td>{movimentacao(c)}{!colunas.visivel('compromisso') && c.proximo_compromisso && atrasado(c, hoje) && <div className="casos-secundario casos-alerta">Prazo {dataCurta(c.proximo_compromisso.data)} · atrasado</div>}</td>}
-                        <td className="tabela-acoes">{menu(c)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </TabelaResponsiva>
+              <SplitViewTabela
+                chave="casos"
+                aberto={Boolean(casoAtivo)}
+                onFechar={() => setAtivoId(null)}
+                posicao={indiceAtivo >= 0 ? indiceAtivo + 1 : undefined}
+                total={visiveis.length}
+                onAnterior={() => { if (indiceAtivo > 0) setAtivoId(visiveis[indiceAtivo - 1].id) }}
+                onProximo={() => { if (indiceAtivo >= 0 && indiceAtivo < visiveis.length - 1) setAtivoId(visiveis[indiceAtivo + 1].id) }}
+                onAbrirCompleto={casoAtivo ? () => onAbrir(casoAtivo.id) : undefined}
+                rotuloAbrirCompleto="Abrir processo"
+                tituloPainel="Resumo do processo"
+                painel={casoAtivo ? painelLateralCaso(casoAtivo) : null}
+              >
+                <TabelaDados
+                  dados={visiveis}
+                  colunas={colunasTabela}
+                  getRowId={c => c.id}
+                  ariaLabel="Processos"
+                  className="casos-tabela-nova"
+                  sorting={sorting}
+                  ordenacaoManual
+                  onSortingChange={atualizador => setSorting(typeof atualizador === 'function' ? atualizador(sorting) : atualizador)}
+                  columnVisibility={columnVisibility}
+                  onColumnVisibilityChange={atualizador => setColumnVisibility(typeof atualizador === 'function' ? atualizador(columnVisibility) : atualizador)}
+                  rowSelection={rowSelection}
+                  onRowSelectionChange={setRowSelection}
+                  habilitarSelecao
+                  selecaoDesabilitada={operandoLote}
+                  activeRowId={ativoId}
+                  onRowClick={(_, id) => setAtivoId(id)}
+                  onLimparSelecao={() => setRowSelection({})}
+                  onFecharPainel={() => setAtivoId(null)}
+                  atalhosExtras={[{ tecla: 'f', rotulo: 'favoritar', executar: id => favoritar(id) }]}
+                />
+              </SplitViewTabela>
             )}
           </section>
         )}
@@ -566,6 +879,78 @@ export default function ListaCasos({ onAbrir }: { onAbrir: (id: string) => void 
             <Button variant="soft" color="gray" size="2" disabled={paginaAtual >= totalPaginas} onClick={() => setPagina(paginaAtual + 1)} aria-label="Próxima página">Próxima</Button>
           </nav>
         )}
+
+        <BarraLoteFlutuante
+          quantidade={selecionadosCasos.length}
+          rotuloSingular="processo selecionado"
+          rotuloPlural="processos selecionados"
+          ocupado={operandoLote}
+          onLimpar={() => setRowSelection({})}
+        >
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger>
+              <Button size="1" variant="soft" color="gray" disabled={operandoLote}>
+                <UserCheck size={13} aria-hidden="true" />
+                Atribuir responsável
+              </Button>
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Content>
+              {responsaveis.map(r => (
+                <DropdownMenu.Item key={r} onSelect={() => void atribuirResponsavelLote(r)}>
+                  {nomePessoa(r)}
+                </DropdownMenu.Item>
+              ))}
+              {responsaveis.length > 0 && <DropdownMenu.Separator />}
+              <DropdownMenu.Item onSelect={() => void atribuirResponsavelLote('')}>
+                Remover responsável
+              </DropdownMenu.Item>
+            </DropdownMenu.Content>
+          </DropdownMenu.Root>
+
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger>
+              <Button size="1" variant="soft" color="gray" disabled={operandoLote}>
+                Alterar situação
+              </Button>
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Content>
+              <DropdownMenu.Item onSelect={() => void alterarDesfechoLote('')}>Em andamento</DropdownMenu.Item>
+              <DropdownMenu.Separator />
+              {Object.entries(ROTULO_DESFECHO).map(([chave, rotulo]) => (
+                <DropdownMenu.Item key={chave} onSelect={() => void alterarDesfechoLote(chave)}>
+                  {rotulo}
+                </DropdownMenu.Item>
+              ))}
+            </DropdownMenu.Content>
+          </DropdownMenu.Root>
+
+          <Button size="1" variant="soft" color="gray" disabled={operandoLote} onClick={() => exportarLista(selecionadosCasos)}>
+            <Download size={13} aria-hidden="true" />
+            Exportar
+          </Button>
+
+          <Button size="1" variant="soft" color="red" disabled={operandoLote} onClick={() => setConfirmarExcluirLote(true)}>
+            <Trash2 size={13} aria-hidden="true" />
+            Excluir
+          </Button>
+        </BarraLoteFlutuante>
+
+        <AlertDialog.Root open={confirmarExcluirLote} onOpenChange={setConfirmarExcluirLote}>
+          <AlertDialog.Content maxWidth="420px">
+            <AlertDialog.Title>Excluir {selecionadosCasos.length} processo(s)</AlertDialog.Title>
+            <AlertDialog.Description>
+              Tem certeza que deseja excluir os {selecionadosCasos.length} processos selecionados? Essa ação não pode ser desfeita.
+            </AlertDialog.Description>
+            <Flex gap="3" mt="4" justify="end">
+              <AlertDialog.Cancel>
+                <Button variant="soft" color="gray">Cancelar</Button>
+              </AlertDialog.Cancel>
+              <AlertDialog.Action>
+                <Button color="red" disabled={operandoLote} onClick={() => void excluirLote()}>Excluir selecionados</Button>
+              </AlertDialog.Action>
+            </Flex>
+          </AlertDialog.Content>
+        </AlertDialog.Root>
 
         <AlertDialog.Root open={paraExcluir !== null} onOpenChange={(open) => !open && setParaExcluir(null)}>
           <AlertDialog.Content maxWidth="400px">

@@ -1,21 +1,46 @@
 import LinhaFiltros from '../../LinhaFiltros'
-import { ariaSort, BotaoOrdenar, EscolherColunas, ordenarLista, useColunas, useOrdenacao } from '../../OrdenacaoColunas'
+import { ordenarLista } from '../../OrdenacaoColunas'
 import CabecalhoPagina from '../../CabecalhoPagina'
-import TabelaResponsiva from '../../TabelaResponsiva'
 import AcoesTabela from '../../AcoesTabela'
 import Carregamento from '../../Carregamento'
 import { useMemo, useState } from 'react'
+import type { ColumnVisibilityState, RowSelectionState, SortingState } from '@tanstack/react-table'
 import { useQueryClient } from '@tanstack/react-query'
 import { useCasos, useClientes } from '../../api/consultas'
+import { useFiltrosUrl } from '../../api/useFiltrosUrl'
 import { AlertDialog, Avatar, Badge, Button, Callout, Checkbox, Flex, Select, Text, TextField } from '@radix-ui/themes'
-import { AlertTriangle, Building2, Download, Info, Mail, Pencil, Phone, Tag, User } from 'lucide-react'
+import { AlertTriangle, Building2, Download, Info, Mail, PanelRight, Pencil, Phone, Tag, User } from 'lucide-react'
 import { useCliente } from '../../api/ClienteContext'
 import { ErroMCP } from '../../api/mcpClient'
 import { enviarJson } from '../../api/rest'
 import { formatarNomeExibicao } from '../../utils/formatadores'
 import { useEstreita } from '../../utils/useEstreita'
+import {
+  BarraLoteFlutuante,
+  BarraViews,
+  lerColunasOcultas,
+  lerOrdenacao,
+  SeletorColunasTabela,
+  serializarColunasOcultas,
+  serializarOrdenacao,
+  SplitViewTabela,
+  TabelaDados,
+  useViewsSalvas,
+  type ColunaMeta,
+  type ColunaTabela,
+  type ViewPadrao,
+  type ViewSalva,
+} from '../../tabela'
 import ClientesLoteModal from './ClientesLoteModal'
 import { nomeDoFunil, useFunilCatalogo } from './funil'
+
+const ORDEM_PADRAO_CONTATOS: SortingState = [{ id: 'nome', desc: false }]
+const COLUNAS_OPCIONAIS_CONTATOS = [
+  { id: 'contato', rotulo: 'Contato (telefone e e-mail)' },
+  { id: 'etiquetas', rotulo: 'Etiquetas' },
+  { id: 'funil', rotulo: 'Estágio e origem' },
+  { id: 'processos', rotulo: 'Processos' },
+]
 
 export type ClienteItem = {
   id: string
@@ -67,14 +92,36 @@ export default function ListaContatos({ onAbrir, onNovo }: { onAbrir: (id: strin
   const casos = consultaCasos.data ?? SEM_CASOS
   const [erroAcao, setErroAcao] = useState<string | null>(null)
   const erro = erroAcao ?? (consulta.error ? (consulta.error instanceof ErroMCP ? consulta.error.message : 'Falha ao carregar.') : null)
-  const [busca, setBusca] = useState('')
-  const [atalho, setAtalho] = useState<Atalho>('cliente')
-  const [tipo, setTipo] = useState('')
-  const [etiqueta, setEtiqueta] = useState('')
-  const [estagio, setEstagio] = useState('')
-  const [origem, setOrigem] = useState('')
+  const [filtros, setFiltros] = useFiltrosUrl('contatos',
+    { busca: '', atalho: 'cliente', tipo: '', etiqueta: '', estagio: '', origem: '', pagina: '1', ordem: serializarOrdenacao(ORDEM_PADRAO_CONTATOS), colunas: '', view: '' },
+    {
+      normalizar: f => ({
+        ...f,
+        atalho: ['cliente', 'contato', ''].includes(f.atalho) ? f.atalho : 'cliente',
+        pagina: /^[1-9]\d{0,4}$/.test(f.pagina) ? f.pagina : '1',
+      }),
+    })
+  const busca = filtros.busca
+  const atalho = filtros.atalho as Atalho
+  const tipo = filtros.tipo
+  const etiqueta = filtros.etiqueta
+  const estagio = filtros.estagio
+  const origem = filtros.origem
+  const pagina = Number(filtros.pagina)
+  const setBusca = (v: string) => setFiltros(f => ({ ...f, busca: v, pagina: '1', view: '' }))
+  const setAtalho = (v: Atalho) => setFiltros(f => ({ ...f, atalho: v, pagina: '1', view: '' }))
+  const setTipo = (v: string) => setFiltros(f => ({ ...f, tipo: v, pagina: '1', view: '' }))
+  const setEtiqueta = (v: string) => setFiltros(f => ({ ...f, etiqueta: v, pagina: '1', view: '' }))
+  const setEstagio = (v: string) => setFiltros(f => ({ ...f, estagio: v, pagina: '1', view: '' }))
+  const setOrigem = (v: string) => setFiltros(f => ({ ...f, origem: v, pagina: '1', view: '' }))
+  const setPagina = (v: number) => setFiltros(f => ({ ...f, pagina: String(v) }))
+  const sorting = useMemo(() => lerOrdenacao(filtros.ordem, ORDEM_PADRAO_CONTATOS), [filtros.ordem])
+  const columnVisibility = useMemo<ColumnVisibilityState>(() => lerColunasOcultas(filtros.colunas, []), [filtros.colunas])
+  const setSorting = (nova: SortingState) => setFiltros(f => ({ ...f, ordem: serializarOrdenacao(nova.length ? nova : ORDEM_PADRAO_CONTATOS), pagina: '1' }))
+  const setColumnVisibility = (nova: ColumnVisibilityState) => setFiltros(f => ({ ...f, colunas: serializarColunasOcultas(nova) }))
+  const { views: viewsSalvas, criarView, criando: salvandoView, excluirView } = useViewsSalvas('contatos')
+  const [ativoId, setAtivoId] = useState<string | null>(null)
   const funil = useFunilCatalogo()
-  const [pagina, setPagina] = useState(1)
   const [paraExcluir, setParaExcluir] = useState<ClienteItem | null>(null)
   const [excluindo, setExcluindo] = useState(false)
   const [selecionados, setSelecionados] = useState<Set<string>>(new Set())
@@ -103,11 +150,7 @@ export default function ListaContatos({ onAbrir, onNovo }: { onAbrir: (id: strin
     return mapa
   }, [casos])
 
-  const { ordem, alternar: alternarOrdem } = useOrdenacao('contatos', { campo: 'nome', direcao: 'asc' })
-  const ordenarPor = (campo: string) => { alternarOrdem(campo); setPagina(1) }
-  const colunas = useColunas('contatos', [
-    { chave: 'contato', rotulo: 'Contato (telefone e e-mail)' }, { chave: 'etiquetas', rotulo: 'Etiquetas' }, { chave: 'funil', rotulo: 'Estágio e origem' }, { chave: 'processos', rotulo: 'Processos' },
-  ])
+  const ordemAtual = { campo: sorting[0]?.id ?? 'nome', direcao: (sorting[0]?.desc ? 'desc' : 'asc') as 'asc' | 'desc' }
 
   // Busca, tipo e etiqueta valem para todos os atalhos (e para seus contadores).
   const filtrados = useMemo(() => {
@@ -127,7 +170,7 @@ export default function ListaContatos({ onAbrir, onNovo }: { onAbrir: (id: strin
     }).sort((a, b) => normalizar(a.nome || '').localeCompare(normalizar(b.nome || ''), 'pt-BR'))
   }, [clientes, busca, tipo, etiqueta, estagio, origem])
   const doAtalho = (c: ClienteItem, a: Atalho) => !a || (a === 'contato' ? c.perfil === 'contato' : c.perfil !== 'contato')
-  const lista = ordenarLista(filtrados.filter(c => doAtalho(c, atalho)), ordem, {
+  const lista = ordenarLista(filtrados.filter(c => doAtalho(c, atalho)), ordemAtual, {
     nome: c => normalizar(c.nome || ''),
     tipo: c => c.tipo_pessoa === 'juridica' ? 'Pessoa jurídica' : 'Pessoa física',
     processos: c => processosPorCliente.get(c.id) ?? 0,
@@ -138,21 +181,36 @@ export default function ListaContatos({ onAbrir, onNovo }: { onAbrir: (id: strin
 
   const etiquetasExistentes = [...new Set((clientes ?? []).flatMap((c) => c.etiquetas ?? []))].sort((a, b) => a.localeCompare(b, 'pt-BR'))
   const idsLote = [...selecionados]
-  const todosSelecionados = visiveis.length > 0 && visiveis.every((c) => selecionados.has(c.id))
-  const algunsSelecionados = visiveis.some((c) => selecionados.has(c.id)) && !todosSelecionados
   const filtrosAtivos = Boolean(busca || tipo || etiqueta || estagio || origem)
+  const rowSelection = useMemo<RowSelectionState>(() => {
+    const m: RowSelectionState = {}
+    selecionados.forEach(id => { m[id] = true })
+    return m
+  }, [selecionados])
+  const indiceAtivo = ativoId ? visiveis.findIndex(c => c.id === ativoId) : -1
+  const contatoAtivo = indiceAtivo >= 0 ? visiveis[indiceAtivo] : null
 
-  function mudarFiltro(acao: () => void) { acao(); setPagina(1) }
+  function aplicarViewSalva(view: ViewSalva) {
+    const f = view.estado.filtros ?? {}
+    setFiltros(atual => ({
+      ...atual,
+      atalho: f.atalho ?? 'cliente',
+      busca: f.busca ?? '',
+      tipo: f.tipo ?? '',
+      etiqueta: f.etiqueta ?? '',
+      estagio: f.estagio ?? '',
+      origem: f.origem ?? '',
+      ordem: view.estado.sorting ? serializarOrdenacao(view.estado.sorting) : atual.ordem,
+      colunas: view.estado.columnVisibility ? serializarColunasOcultas(view.estado.columnVisibility) : atual.colunas,
+      pagina: '1',
+      view: view.id,
+    }))
+    setSelecionados(new Set())
+  }
+
+  function mudarFiltro(acao: () => void) { acao() }
   function alternar(id: string) {
     setSelecionados((atual) => { const novo = new Set(atual); if (novo.has(id)) novo.delete(id); else novo.add(id); return novo })
-  }
-  function toggleTodos() {
-    setSelecionados((atual) => {
-      const novo = new Set(atual)
-      if (todosSelecionados) visiveis.forEach((c) => novo.delete(c.id))
-      else visiveis.forEach((c) => novo.add(c.id))
-      return novo
-    })
   }
   function exportar() {
     const linhas = (clientes ?? []).filter(c => selecionados.has(c.id))
@@ -193,31 +251,155 @@ export default function ListaContatos({ onAbrir, onNovo }: { onAbrir: (id: strin
     ]} />
   )
 
-  const atalhos: Array<{ valor: Atalho; rotulo: string }> = [
-    { valor: 'cliente', rotulo: 'Clientes' },
-    { valor: 'contato', rotulo: 'Outros contatos' },
-    { valor: '', rotulo: 'Todos' },
+  const viewsPadrao: ViewPadrao[] = [
+    { id: 'cliente', rotulo: 'Clientes', contagem: filtrados.filter(c => doAtalho(c, 'cliente')).length },
+    { id: 'contato', rotulo: 'Outros contatos', contagem: filtrados.filter(c => doAtalho(c, 'contato')).length },
+    { id: 'todos', rotulo: 'Todos', contagem: filtrados.length },
   ]
+
+  const colunasTabela: ColunaTabela<ClienteItem>[] = [
+    {
+      id: 'nome',
+      header: 'Nome',
+      enableHiding: false,
+      cell: ({ row }) => (
+        <button type="button" className="contatos-link contatos-nome" onClick={() => onAbrir(row.original.id)}>
+          {formatarNomeExibicao(row.original.nome)}
+        </button>
+      ),
+    },
+    {
+      id: 'tipo',
+      header: 'Tipo',
+      enableHiding: false,
+      meta: { className: 'contatos-col-tipo' } satisfies ColunaMeta,
+      cell: ({ row }) => <SeloTipoPessoa tipo={row.original.tipo_pessoa} />,
+    },
+    {
+      id: 'contato',
+      header: 'Contato',
+      enableSorting: false,
+      meta: { className: 'contatos-col-contato' } satisfies ColunaMeta,
+      cell: ({ row }) => contato(row.original),
+    },
+    {
+      id: 'etiquetas',
+      header: 'Etiquetas',
+      enableSorting: false,
+      meta: { className: 'contatos-col-etiquetas' } satisfies ColunaMeta,
+      cell: ({ row }) => etiquetas(row.original),
+    },
+    {
+      id: 'funil',
+      header: 'Estágio e origem',
+      enableSorting: false,
+      cell: ({ row }) => (
+        <>
+          {row.original.estagio ? <Badge variant="soft">{nomeDoFunil(funil.estagios, row.original.estagio)}</Badge> : null}
+          {row.original.origem ? <Text size="1" color="gray" as="div">{nomeDoFunil(funil.origens, row.original.origem)}</Text> : null}
+        </>
+      ),
+    },
+    {
+      id: 'processos',
+      header: 'Processos',
+      meta: { className: 'contatos-col-processos' } satisfies ColunaMeta,
+      cell: ({ row }) => processos(row.original),
+    },
+    {
+      id: 'acoes',
+      header: 'Ações',
+      enableSorting: false,
+      enableHiding: false,
+      meta: { acoes: true, className: 'contatos-col-acoes' } satisfies ColunaMeta,
+      cell: ({ row }) => menu(row.original),
+    },
+  ]
+
+  function painelLateralContato(c: ClienteItem) {
+    return (
+      <>
+        <Flex direction="column" gap="2">
+          <Flex align="center" gap="2">
+            <SeloTipoPessoa tipo={c.tipo_pessoa} />
+            <Badge variant="soft" color="gray">{c.perfil === 'contato' ? 'Contato' : 'Cliente'}</Badge>
+          </Flex>
+          <Text size="3" weight="bold">{formatarNomeExibicao(c.nome)}</Text>
+          {c.cpf_cnpj && <Text size="2" color="gray">{c.cpf_cnpj}</Text>}
+        </Flex>
+
+        <div className="td-painel-bloco">
+          <Text size="2" weight="bold">Contato</Text>
+          {contato(c)}
+        </div>
+
+        <div className="td-painel-bloco">
+          <div className="td-painel-grade">
+            <div>
+              <div className="td-painel-rotulo">Estágio</div>
+              <Text size="2">{c.estagio ? nomeDoFunil(funil.estagios, c.estagio) : '—'}</Text>
+            </div>
+            <div>
+              <div className="td-painel-rotulo">Origem</div>
+              <Text size="2">{c.origem ? nomeDoFunil(funil.origens, c.origem) : '—'}</Text>
+            </div>
+          </div>
+        </div>
+
+        <div className="td-painel-bloco">
+          <Text size="2" weight="bold">Etiquetas</Text>
+          {etiquetas(c)}
+        </div>
+
+        <div className="td-painel-bloco">
+          <Text size="2" weight="bold">Processos vinculados</Text>
+          {processos(c)}
+        </div>
+      </>
+    )
+  }
 
   return (
     <Flex direction="column" gap="5">
       <CabecalhoPagina
         titulo="Contatos"
         descricao="Clientes e demais pessoas vinculadas aos processos do escritório."
-        acoes={<Button size="2" onClick={onNovo}>Novo contato</Button>}
+        acoes={<>
+          {!estreita && visiveis.length > 0 && (
+            <Button size="2" variant="soft" color="gray" onClick={() => setAtivoId(ativoId ? null : visiveis[0].id)}>
+              <PanelRight size={14} aria-hidden="true" />
+              {ativoId ? 'Ocultar painel' : 'Painel lateral'}
+            </Button>
+          )}
+          <Button size="2" onClick={onNovo}>Novo contato</Button>
+        </>}
       />
 
-      <div className="contatos-atalhos" role="group" aria-label="Perfil">
-        {atalhos.map(a => {
-          const ativo = atalho === a.valor
-          return (
-            <Button key={a.valor || 'todos'} size="2" radius="full" variant={ativo ? 'soft' : 'outline'} color={ativo ? undefined : 'gray'}
-              aria-pressed={ativo} onClick={() => mudarFiltro(() => setAtalho(a.valor))}>
-              {a.rotulo} <Text size="1" color="gray">{filtrados.filter(c => doAtalho(c, a.valor)).length}</Text>
-            </Button>
-          )
-        })}
-      </div>
+      <BarraViews
+        rotuloGrupo="Perfil e views salvas de contatos"
+        viewsPadrao={viewsPadrao}
+        viewsSalvas={viewsSalvas}
+        ativaId={filtros.view ? `salva:${filtros.view}` : (atalho || 'todos')}
+        onSelecionarPadrao={(id) => { setAtalho((id === 'todos' ? '' : id) as Atalho); setSelecionados(new Set()) }}
+        onSelecionarSalva={aplicarViewSalva}
+        salvando={salvandoView}
+        onSalvarAtual={async ({ nome, compartilhada }) => {
+          const criada = await criarView({
+            nome,
+            compartilhada,
+            estado: {
+              filtros: { atalho, busca, tipo, etiqueta, estagio, origem },
+              sorting,
+              columnVisibility,
+            },
+          })
+          setFiltros(f => ({ ...f, view: criada.id }))
+        }}
+        onExcluirSalva={async (v) => {
+          await excluirView(v.id)
+          if (filtros.view === v.id) setFiltros(f => ({ ...f, view: '' }))
+        }}
+      />
 
       <LinhaFiltros ativos={[tipo, etiqueta].filter(Boolean).length}>
         <div className="form-campo aj-filtros-busca">
@@ -268,17 +450,7 @@ export default function ListaContatos({ onAbrir, onNovo }: { onAbrir: (id: strin
         </div>
         {filtrosAtivos && <Button size="2" variant="soft" color="gray" onClick={() => mudarFiltro(() => { setBusca(''); setTipo(''); setEtiqueta(''); setEstagio(''); setOrigem('') })}>Limpar filtros</Button>}
       </LinhaFiltros>
-      {!estreita && <Flex justify="end" mt="-3"><EscolherColunas colunas={colunas} /></Flex>}
-
-      {idsLote.length > 0 && (
-        <div className="contatos-lote" role="region" aria-label="Ações em lote">
-          <Text size="2" weight="bold">{idsLote.length} selecionado(s)</Text>
-          <Button variant="soft" color="gray" size="1" onClick={() => setLoteAberto('etiquetas')}><Tag size={14} /> Etiquetas</Button>
-          <Button variant="soft" color="gray" size="1" onClick={() => setLoteAberto('perfil')}><Pencil size={14} /> Mudar perfil</Button>
-          <Button variant="soft" color="gray" size="1" onClick={exportar}><Download size={14} /> Exportar</Button>
-          <Button variant="ghost" size="1" onClick={() => setSelecionados(new Set())}>Cancelar</Button>
-        </div>
-      )}
+      {!estreita && <Flex justify="end" mt="-3"><SeletorColunasTabela colunas={COLUNAS_OPCIONAIS_CONTATOS} visibilidade={columnVisibility} onChange={setColumnVisibility} /></Flex>}
 
       <div aria-live="polite">
         {carregando && <Carregamento colunas={6} />}
@@ -318,42 +490,54 @@ export default function ListaContatos({ onAbrir, onNovo }: { onAbrir: (id: strin
           ))}
         </ul>
       ) : (
-        <TabelaResponsiva principais={['Nome']}>
-          <table aria-label="Contatos" className="contatos-tabela">
-            <thead>
-              <tr>
-                <th className="tabela-controle">
-                  <Checkbox checked={todosSelecionados ? true : algunsSelecionados ? 'indeterminate' : false}
-                    onCheckedChange={toggleTodos} aria-label="Selecionar todos os contatos desta página" />
-                </th>
-                <th aria-sort={ariaSort('nome', ordem)}><BotaoOrdenar campo="nome" ordem={ordem} onOrdenar={ordenarPor}>Nome</BotaoOrdenar></th>
-                <th className="contatos-col-tipo" aria-sort={ariaSort('tipo', ordem)}><BotaoOrdenar campo="tipo" ordem={ordem} onOrdenar={ordenarPor}>Tipo</BotaoOrdenar></th>
-                {colunas.visivel('contato') && <th className="contatos-col-contato">Contato</th>}
-                {colunas.visivel('etiquetas') && <th className="contatos-col-etiquetas">Etiquetas</th>}
-                {colunas.visivel('funil') && <th>Estágio e origem</th>}
-                {colunas.visivel('processos') && <th className="contatos-col-processos" aria-sort={ariaSort('processos', ordem)}><BotaoOrdenar campo="processos" ordem={ordem} onOrdenar={ordenarPor}>Processos</BotaoOrdenar></th>}
-                <th className="tabela-acoes contatos-col-acoes">Ações</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visiveis.map((c) => (
-                <tr key={c.id} className={selecionados.has(c.id) ? 'contatos-selecionado' : undefined}>
-                  <td className="tabela-controle">
-                    <Checkbox checked={selecionados.has(c.id)} onCheckedChange={() => alternar(c.id)} aria-label={`Selecionar ${formatarNomeExibicao(c.nome)}`} />
-                  </td>
-                  <td><button type="button" className="contatos-link contatos-nome" onClick={() => onAbrir(c.id)}>{formatarNomeExibicao(c.nome)}</button></td>
-                  <td><SeloTipoPessoa tipo={c.tipo_pessoa} /></td>
-                  {colunas.visivel('contato') && <td>{contato(c)}</td>}
-                  {colunas.visivel('etiquetas') && <td>{etiquetas(c)}</td>}
-                  {colunas.visivel('funil') && <td>{c.estagio ? <Badge variant="soft">{nomeDoFunil(funil.estagios, c.estagio)}</Badge> : null}{c.origem ? <Text size="1" color="gray" as="div">{nomeDoFunil(funil.origens, c.origem)}</Text> : null}</td>}
-                  {colunas.visivel('processos') && <td>{processos(c)}</td>}
-                  <td className="tabela-acoes">{menu(c)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </TabelaResponsiva>
+        <SplitViewTabela
+          chave="contatos"
+          aberto={Boolean(contatoAtivo)}
+          onFechar={() => setAtivoId(null)}
+          posicao={indiceAtivo >= 0 ? indiceAtivo + 1 : undefined}
+          total={visiveis.length}
+          onAnterior={() => { if (indiceAtivo > 0) setAtivoId(visiveis[indiceAtivo - 1].id) }}
+          onProximo={() => { if (indiceAtivo >= 0 && indiceAtivo < visiveis.length - 1) setAtivoId(visiveis[indiceAtivo + 1].id) }}
+          onAbrirCompleto={contatoAtivo ? () => onAbrir(contatoAtivo.id) : undefined}
+          rotuloAbrirCompleto="Abrir contato"
+          tituloPainel="Resumo do contato"
+          painel={contatoAtivo ? painelLateralContato(contatoAtivo) : null}
+        >
+          <TabelaDados
+            dados={visiveis}
+            colunas={colunasTabela}
+            getRowId={c => c.id}
+            ariaLabel="Contatos"
+            className="contatos-tabela"
+            sorting={sorting}
+            ordenacaoManual
+            onSortingChange={atualizador => setSorting(typeof atualizador === 'function' ? atualizador(sorting) : atualizador)}
+            columnVisibility={columnVisibility}
+            onColumnVisibilityChange={atualizador => setColumnVisibility(typeof atualizador === 'function' ? atualizador(columnVisibility) : atualizador)}
+            rowSelection={rowSelection}
+            onRowSelectionChange={atualizador => {
+              const novo = typeof atualizador === 'function' ? atualizador(rowSelection) : atualizador
+              setSelecionados(new Set(Object.keys(novo).filter(k => novo[k])))
+            }}
+            habilitarSelecao
+            activeRowId={ativoId}
+            onRowClick={(_, id) => setAtivoId(id)}
+            onLimparSelecao={() => setSelecionados(new Set())}
+            onFecharPainel={() => setAtivoId(null)}
+          />
+        </SplitViewTabela>
       ))}
+
+      <BarraLoteFlutuante
+        quantidade={idsLote.length}
+        rotuloSingular="contato selecionado"
+        rotuloPlural="contatos selecionados"
+        onLimpar={() => setSelecionados(new Set())}
+      >
+        <Button variant="soft" color="gray" size="1" onClick={() => setLoteAberto('etiquetas')}><Tag size={14} /> Etiquetas</Button>
+        <Button variant="soft" color="gray" size="1" onClick={() => setLoteAberto('perfil')}><Pencil size={14} /> Mudar perfil</Button>
+        <Button variant="soft" color="gray" size="1" onClick={exportar}><Download size={14} /> Exportar</Button>
+      </BarraLoteFlutuante>
 
       {!carregando && lista.length > 0 && (
         <nav aria-label="Páginas de contatos" className="aj-paginacao">

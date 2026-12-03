@@ -294,7 +294,7 @@ function PreviaDocumento({ paragrafos, valores, rotulos, foco }: {
   return (
     <>
       <Box ref={caixa} style={{
-        background: '#fff', color: '#1a1a1a', fontFamily: 'Georgia, "Times New Roman", serif',
+        background: '#fff', color: '#1a1a1a', fontFamily: 'var(--aj-font-document-serif)',
         fontSize: 12, lineHeight: 1.55, padding: '18px 20px', border: '1px solid var(--gray-a5)',
         borderRadius: 'var(--radius-3)', maxHeight: '60vh', overflow: 'auto',
       }}>

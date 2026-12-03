@@ -40,7 +40,7 @@ def test_caminho_seguro(cofre_tmp):
             cofre.caminho_seguro(ruim)
 
 
-def test_origens_do_painel(cofre_tmp):
+def test_origem_alheia_recusada(cofre_tmp):
     import threading
     import urllib.error
     import urllib.request
@@ -48,25 +48,25 @@ def test_origens_do_painel(cofre_tmp):
 
     srv = ThreadingHTTPServer(("127.0.0.1", 0), cofre_http.Cofre)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    base = f"http://127.0.0.1:{srv.server_address[1]}/api/notas"
+    porta = srv.server_address[1]
+    cofre_http.ORIGENS.add(f"http://127.0.0.1:{porta}")  # a página do cofre abre na porta real
+    base = f"http://127.0.0.1:{porta}/api/notas"
     try:
         def pedir(origem, metodo="GET", corpo=None, url=base):
             req = urllib.request.Request(url, data=corpo, method=metodo, headers={"Origin": origem})
             try:
                 with urllib.request.urlopen(req) as r:
-                    return r.status, r.headers
+                    return r.status
             except urllib.error.HTTPError as e:
-                return e.code, e.headers
+                return e.code
 
-        st, h = pedir("https://191-252-110-22.sslip.io")
-        assert st == 200 and h["Access-Control-Allow-Origin"] == "https://191-252-110-22.sslip.io"
-        st, h = pedir("https://191-252-110-22.sslip.io", "OPTIONS")
-        assert st == 204 and h["Access-Control-Allow-Private-Network"] == "true"
-        assert pedir("https://site-qualquer.com")[0] == 403
-        assert pedir("https://site-qualquer.com", "OPTIONS")[0] == 403
-        assert pedir("https://site-qualquer.com", "PUT", b"x", base + "?n=invasao")[0] == 403
+        assert pedir(f"http://127.0.0.1:{porta}") == 200
+        for alheia in ("https://site-qualquer.com", "https://191-252-110-22.sslip.io"):  # nem o painel: o cofre não vive lá
+            assert pedir(alheia) == 403
+            assert pedir(alheia, "PUT", b"x", base + "?n=invasao") == 403
         assert not (cofre_tmp / "notas" / "invasao.md").exists()
     finally:
+        cofre_http.ORIGENS.discard(f"http://127.0.0.1:{porta}")
         srv.shutdown()
 
 

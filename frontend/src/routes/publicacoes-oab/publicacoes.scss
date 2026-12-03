@@ -27,7 +27,13 @@
 }
 .oab-linha-selecionada > td { background: var(--accent-a2); }
 .oab-data { font-weight: 600; font-variant-numeric: tabular-nums; }
-.oab-numero { font-weight: 500; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.oab-numero {
+  font-family: var(--code-font-family);
+  font-size: var(--font-size-1);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .oab-secundario { margin-top: 2px; font-size: 13px; color: var(--gray-11); }
 .oab-ordenar {
   font: inherit; text-transform: inherit; letter-spacing: inherit; color: inherit;
@@ -54,7 +60,8 @@
 .oab-rotulo { font-size: 12px; }
 .oab-detalhes .oab-inteiro-teor {
   margin: 0.375rem 0 0; padding: 0.75rem 1rem; text-align: start;
-  font-size: 14px; line-height: 1.6; background: var(--color-panel-solid);
+  font-size: var(--font-size-2); line-height: 1.65; max-inline-size: 70ch;
+  background: var(--color-panel-solid);
   border: 1px solid var(--gray-a4); border-radius: var(--radius-2);
 }
 .oab-link { font-size: 13px; color: var(--accent-11); }
@@ -82,7 +89,39 @@
 .oab-situacao-selos { display: flex; flex-wrap: wrap; gap: 0.25rem; align-items: center; }
 .oab-ordenar--urgencia::after { content: ' ↓ urgência'; }
 
-// Publicação destinada a cliente: faixa vermelha à esquerda para não passar despercebida.
-tr.oab-linha-cliente > td:first-child, li.oab-linha-cliente { box-shadow: inset 4px 0 0 var(--red-9); }
+// Publicação destinada a cliente: filete lateral na cor de destaque + polos separados com limite de 3 linhas.
+tr.oab-linha-cliente > td:first-child, li.oab-linha-cliente { box-shadow: inset 3px 0 0 var(--accent-9); }
 .oab-destino-linha { margin-top: 0.375rem; }
 .oab-destino { align-items: flex-start; }
+.oab-tipo-linha { margin-top: 0.375rem; }
+.oab-polos {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.oab-polo-linha {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+.oab-polo-rotulo {
+  font-size: var(--font-size-1);
+  font-weight: 600;
+  color: var(--gray-11);
+  margin-inline-end: 0.25rem;
+}
+.oab-polo-cliente {
+  font-weight: 600;
+  color: var(--gray-12);
+}
+.oab-polo-secundario {
+  color: var(--gray-11);
+}
+.oab-cliente-selo-inline {
+  vertical-align: middle;
+  margin-inline-start: 0.375rem;
+}

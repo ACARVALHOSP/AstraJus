@@ -18,7 +18,7 @@ import PoloClientes from './casos/PoloClientes'
 import type { PoloCliente } from '../utils/polos'
 import VinculosCaso from './casos/VinculosCaso'
 import LinhaDoTempoCaso from './casos/LinhaDoTempoCaso'
-import JurimetriaCaso from './casos/JurimetriaCaso'
+import JurimetriaCaso from './casos/JurimetriaCaso.tsx'
 import SugestaoPrazos from './casos/SugestaoPrazos'
 import './casos/processos-radix.css'
 

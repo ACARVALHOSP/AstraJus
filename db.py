@@ -460,7 +460,7 @@ def _criar_schema(conexao: sqlite3.Connection) -> None:
             instancias TEXT NOT NULL, atualizado_em TEXT NOT NULL,
             PRIMARY KEY (numero_processo, tribunal))""")
         colunas_capa = {r[1] for r in conexao.execute("PRAGMA table_info(caso_processo_capa)")}
-        for campo in ("movimentos", "partes", "advogados", "datajud"):
+        for campo in ("movimentos", "partes", "advogados", "datajud", "origens", "valores_fonte", "consultado_em", "editado_em"):
             if campo not in colunas_capa:
                 conexao.execute(f"ALTER TABLE caso_processo_capa ADD COLUMN {campo} TEXT")
         if "orgao_julgador" not in {c[1] for c in conexao.execute("PRAGMA table_info(caso_processo_capa)")}:
@@ -1430,7 +1430,7 @@ class RegistroClientesCasos:
     _CAMPOS_CAPA = (
         "tribunal", "classe", "assuntos", "grau", "data_distribuicao", "nivel_sigilo", "nome_processo", "orgao_julgador",
         "area_direito", "magistrado", "tipo_justica", "cidade", "uf", "valor_causa", "fase", "status_processo",
-        "movimentos", "partes", "advogados", "datajud", "id_orgao",
+        "movimentos", "partes", "advogados", "datajud", "id_orgao", "origens", "valores_fonte",
     )
 
     def salvar_datajud(self, numero: str, tribunal: str, instancias: list[dict]) -> None:
@@ -1477,15 +1477,17 @@ class RegistroClientesCasos:
     def obter_capa_processo(self, caso_id: str, numero_processo: str) -> dict | None:
         with _abrir(self.caminho) as conexao:
             linha = conexao.execute(
-                f"SELECT {', '.join(self._CAMPOS_CAPA)}, atualizado_em FROM caso_processo_capa "
+                f"SELECT {', '.join(self._CAMPOS_CAPA)}, atualizado_em, consultado_em, editado_em FROM caso_processo_capa "
                 "WHERE caso_id = ? AND numero_processo = ?",
                 (caso_id, numero_processo),
             ).fetchone()
             if not linha:
                 return None
-            capa = dict(zip((*self._CAMPOS_CAPA, "atualizado_em"), linha))
+            capa = dict(zip((*self._CAMPOS_CAPA, "atualizado_em", "consultado_em", "editado_em"), linha))
             for campo in ("assuntos", "movimentos", "partes", "advogados", "datajud"):
                 capa[campo] = json.loads(capa[campo]) if capa[campo] else []
+            for campo in ("origens", "valores_fonte"):
+                capa[campo] = json.loads(capa[campo]) if capa[campo] else {}
             capa["movimentos"] = _sem_movimentos_repetidos(capa["movimentos"])  # capas gravadas antes da limpeza
             if capa.get("tribunal") and not capa["datajud"]:
                 linha_datajud = conexao.execute(
@@ -1495,30 +1497,64 @@ class RegistroClientesCasos:
                     capa["datajud"] = json.loads(linha_datajud[0])
             return capa
 
-    def salvar_capa_processo(self, caso_id: str, numero_processo: str, agora, **campos) -> dict:
+    def salvar_capa_processo(self, caso_id: str, numero_processo: str, agora, *, manual: bool = False, **campos) -> dict:
         """Upsert parcial: só grava os campos passados em `campos` (os demais mantêm o valor
         atual, ou ficam NULL na primeira gravação). Usado tanto pelo preenchimento automático
         (DataJud/DJEN, via consultar_processo_unificado) quanto pela edição manual."""
         invalidos = set(campos) - set(self._CAMPOS_CAPA)
         if invalidos:
             raise ValueError(f"Campos inválidos para capa de processo: {sorted(invalidos)}")
-        if campos.get("movimentos") is not None:
-            campos["movimentos"] = _sem_movimentos_repetidos(campos["movimentos"])
-        for campo in ("assuntos", "movimentos", "partes", "advogados", "datajud"):
-            if campos.get(campo) is not None:
-                campos[campo] = json.dumps(campos[campo])
         atualizado_em = agora().isoformat()
+        carimbo = "editado_em" if manual else "consultado_em"
         with self._trava, _abrir(self.caminho) as conexao, conexao:
+            linha = conexao.execute(
+                "SELECT origens, valores_fonte FROM caso_processo_capa WHERE caso_id = ? AND numero_processo = ?",
+                (caso_id, numero_processo),
+            ).fetchone()
+            origens = json.loads(linha[0]) if linha and linha[0] else {}
+            valores_fonte = json.loads(linha[1]) if linha and linha[1] else {}
+            gravar = dict(campos)
+            if manual:
+                gravar.pop("origens", None)
+                gravar.pop("valores_fonte", None)
+                for campo, valor in list(gravar.items()):
+                    if valor is None or valor == "":
+                        origens.pop(campo, None)
+                        if campo in valores_fonte:
+                            vf = valores_fonte.pop(campo)
+                            gravar[campo] = vf.get("valor")
+                            if vf.get("origem"):
+                                origens[campo] = vf["origem"]
+                    else:
+                        origens[campo] = "manual"
+            else:
+                novas = dict(gravar.pop("origens", None) or {})
+                gravar.pop("valores_fonte", None)
+                for campo, valor in list(gravar.items()):
+                    if origens.get(campo) == "manual":
+                        del gravar[campo]
+                        valores_fonte[campo] = {"valor": valor, "origem": novas.get(campo)}
+                    else:
+                        if campo in novas:
+                            origens[campo] = novas[campo]
+                        valores_fonte.pop(campo, None)
+            gravar["origens"] = origens
+            gravar["valores_fonte"] = valores_fonte
+            if gravar.get("movimentos") is not None:
+                gravar["movimentos"] = _sem_movimentos_repetidos(gravar["movimentos"])
+            for campo in ("assuntos", "movimentos", "partes", "advogados", "datajud", "origens", "valores_fonte"):
+                if gravar.get(campo) is not None:
+                    gravar[campo] = json.dumps(gravar[campo])
             conexao.execute(
-                "INSERT INTO caso_processo_capa (caso_id, numero_processo, atualizado_em) VALUES (?, ?, ?) "
-                "ON CONFLICT (caso_id, numero_processo) DO UPDATE SET atualizado_em = excluded.atualizado_em",
-                (caso_id, numero_processo, atualizado_em),
+                f"INSERT INTO caso_processo_capa (caso_id, numero_processo, atualizado_em, {carimbo}) VALUES (?, ?, ?, ?) "
+                f"ON CONFLICT (caso_id, numero_processo) DO UPDATE SET atualizado_em = excluded.atualizado_em, {carimbo} = excluded.{carimbo}",
+                (caso_id, numero_processo, atualizado_em, atualizado_em),
             )
-            if campos:
-                sets = ", ".join(f"{campo} = ?" for campo in campos)
+            if gravar:
+                sets = ", ".join(f"{campo} = ?" for campo in gravar)
                 conexao.execute(
                     f"UPDATE caso_processo_capa SET {sets} WHERE caso_id = ? AND numero_processo = ?",
-                    (*campos.values(), caso_id, numero_processo),
+                    (*gravar.values(), caso_id, numero_processo),
                 )
         return self.obter_capa_processo(caso_id, numero_processo)
 
@@ -1532,11 +1568,14 @@ class RegistroClientesCasos:
             ).fetchone()
             if not linha:
                 return None
+            mov = _ultimas_movimentacoes(conexao, [str(caso_id)]).get(str(caso_id), (None, None))
             return {
                 **_linha_caso(linha),
                 "processos": self._processos_do_caso(conexao, caso_id),
                 "clientes_adicionais": self._clientes_adicionais_do_caso(conexao, caso_id),
                 "polos": self._polos_dos_casos(conexao, {caso_id: linha[1]}).get(caso_id, []),
+                "ultima_movimentacao_data": mov[0],
+                "ultima_movimentacao_descricao": mov[1] or None,
             }
 
     def atualizar_caso(
@@ -1629,33 +1668,7 @@ class RegistroClientesCasos:
                     "AND status = 'nao_tratada' GROUP BY caso_id", ids)
             }
 
-            movimento_map: dict[str, tuple[str, str]] = {}
-
-            def _considerar(caso_id: str, data: str | None, descricao: str | None) -> None:
-                if not data:
-                    return
-                atual = movimento_map.get(caso_id)
-                if atual is None or data > atual[0]:
-                    movimento_map[caso_id] = (data, (descricao or "").strip())
-
-            for caso_id, movimentos in conexao.execute(
-                f"SELECT caso_id, movimentos FROM caso_processo_capa WHERE caso_id IN ({ph}) AND movimentos IS NOT NULL", ids,
-            ):
-                try:
-                    lista = json.loads(movimentos) or []
-                except (TypeError, ValueError):
-                    continue
-                for mov in lista if isinstance(lista, list) else []:
-                    if isinstance(mov, dict):
-                        _considerar(str(caso_id), mov.get("dataHora"), mov.get("nome"))
-            for caso_id, criado_em, disponibilizacao, tipo_comunicacao in conexao.execute(
-                "SELECT e.caso_id, e.criado_em, json_extract(e.conteudo, '$.data_disponibilizacao'), "
-                "json_extract(e.conteudo, '$.tipoComunicacao') FROM caso_eventos e "
-                f"JOIN (SELECT caso_id, MAX(criado_em) AS ultimo FROM caso_eventos WHERE caso_id IN ({ph}) GROUP BY caso_id) u "
-                "ON u.caso_id = e.caso_id AND u.ultimo = e.criado_em", ids,
-            ):
-                _considerar(str(caso_id), disponibilizacao or criado_em,
-                            f"Publicação: {tipo_comunicacao}" if tipo_comunicacao else "Publicação no DJEN")
+            movimento_map = _ultimas_movimentacoes(conexao, ids)
 
             polos_map = self._polos_dos_casos(conexao, {str(linha[0]): linha[1] for linha in linhas})
             return [
@@ -3235,6 +3248,57 @@ def impressao_publicacao(numero_processo: str | None, dados: dict) -> str | None
     base = "|".join([numero, str(dados.get("data_disponibilizacao") or "")[:10], str(dados.get("siglaTribunal") or "").upper(),
                      str(dados.get("tipoComunicacao") or "").lower(), str(dados.get("tipoDocumento") or "").lower(), texto])
     return hashlib.sha256(base.encode()).hexdigest()
+
+
+_DATA_COMPACTA = re.compile(r"^(\d{4})(\d{2})(\d{2})(?:(\d{2})(\d{2})(\d{2}))?$")
+
+
+def _data_ordenavel(valor: str | None) -> str:
+    """Converte datas compactas YYYYMMDD[HHMMSS] para ISO antes de comparar."""
+    if not valor:
+        return ""
+    s = str(valor).strip()
+    m = _DATA_COMPACTA.match(s)
+    if not m:
+        return s
+    data = f"{m[1]}-{m[2]}-{m[3]}"
+    return f"{data}T{m[4]}:{m[5]}:{m[6]}" if m[4] else data
+
+
+def _ultimas_movimentacoes(conexao, ids: list[str]) -> dict[str, tuple[str, str]]:
+    """Última movimentação conhecida de cada caso (DataJud na capa ou publicação vinculada)."""
+    if not ids:
+        return {}
+    ph = ",".join("?" * len(ids))
+    movimento_map: dict[str, tuple[str, str]] = {}
+
+    def _considerar(caso_id: str, data: str | None, descricao: str | None) -> None:
+        norm = _data_ordenavel(data)
+        if not norm:
+            return
+        atual = movimento_map.get(caso_id)
+        if atual is None or norm > atual[0]:
+            movimento_map[caso_id] = (norm, (descricao or "").strip())
+
+    for caso_id, movimentos in conexao.execute(
+        f"SELECT caso_id, movimentos FROM caso_processo_capa WHERE caso_id IN ({ph}) AND movimentos IS NOT NULL", ids,
+    ):
+        try:
+            lista = json.loads(movimentos) or []
+        except (TypeError, ValueError):
+            continue
+        for mov in lista if isinstance(lista, list) else []:
+            if isinstance(mov, dict):
+                _considerar(str(caso_id), mov.get("dataHora"), mov.get("nome"))
+    for caso_id, criado_em, disponibilizacao, tipo_comunicacao in conexao.execute(
+        "SELECT e.caso_id, e.criado_em, json_extract(e.conteudo, '$.data_disponibilizacao'), "
+        "json_extract(e.conteudo, '$.tipoComunicacao') FROM caso_eventos e "
+        f"JOIN (SELECT caso_id, MAX(criado_em) AS ultimo FROM caso_eventos WHERE caso_id IN ({ph}) GROUP BY caso_id) u "
+        "ON u.caso_id = e.caso_id AND u.ultimo = e.criado_em", ids,
+    ):
+        _considerar(str(caso_id), disponibilizacao or criado_em,
+                    f"Publicação: {tipo_comunicacao}" if tipo_comunicacao else "Publicação no DJEN")
+    return movimento_map
 
 
 def _sem_movimentos_repetidos(movimentos):
