@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react'
+import type { SortingState } from '@tanstack/react-table'
 import { AlertTriangle } from 'lucide-react'
 import { Callout, Flex, Text, TextField } from '@radix-ui/themes'
 import CabecalhoPagina from '../../CabecalhoPagina'
@@ -6,6 +7,7 @@ import Carregamento from '../../Carregamento'
 import { useNavegacao } from '../../api/NavegacaoContext'
 import { formatarMoeda } from '../../utils/formatadores'
 import { useEstreita } from '../../utils/useEstreita'
+import { TabelaDados, type ColunaMeta, type ColunaTabela } from '../../tabela'
 import { useResumoFinanceiro } from './useResumoFinanceiro'
 import type { ResumoProcesso } from './dadosResumo'
 import './financeiro.scss'
@@ -16,12 +18,83 @@ export default function PorProcesso({ abas }: { abas: ReactNode }) {
   const { irPara } = useNavegacao()
   const estreita = useEstreita()
   const [busca, setBusca] = useState('')
+  const [sorting, setSorting] = useState<SortingState>([{ id: 'saldo', desc: true }])
   const linhas = useMemo(() => {
     const termo = busca.trim().toLocaleLowerCase('pt-BR')
-    return (resumo?.processos ?? []).filter(p => !termo || `${tituloCaso(p.caso_id)} ${nomeCliente(p.cliente_id)}`.toLocaleLowerCase('pt-BR').includes(termo))
+    const filtradas = (resumo?.processos ?? []).filter(p => !termo || `${tituloCaso(p.caso_id)} ${nomeCliente(p.cliente_id)}`.toLocaleLowerCase('pt-BR').includes(termo))
+    const regra = sorting[0]
+    if (!regra) return filtradas
+    const fator = regra.desc ? -1 : 1
+    return [...filtradas].sort((a, b) => {
+      switch (regra.id) {
+        case 'processo': return tituloCaso(a.caso_id).localeCompare(tituloCaso(b.caso_id), 'pt-BR') * fator
+        case 'previsto': return (a.honorarios.previstos - b.honorarios.previstos) * fator
+        case 'recebido': return (a.honorarios.recebidos - b.honorarios.recebidos) * fator
+        case 'aberto': return (a.honorarios.em_aberto - b.honorarios.em_aberto) * fator
+        case 'custas': return (a.custas.gastas - b.custas.gastas) * fator
+        case 'cobrar': return (a.custas.a_reembolsar - b.custas.a_reembolsar) * fator
+        case 'repasse': return (a.repasses.pendente - b.repasses.pendente) * fator
+        case 'saldo': return (a.saldo - b.saldo) * fator
+        default: return 0
+      }
+    })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resumo, busca])
+  }, [resumo, busca, sorting])
   const soma = (f: (p: ResumoProcesso) => number) => linhas.reduce((t, p) => t + f(p), 0)
+
+  const colunasTabela: ColunaTabela<ResumoProcesso>[] = [
+    {
+      id: 'processo',
+      header: 'Processo',
+      cell: ({ row }) => {
+        const p = row.original
+        return (
+          <>
+            {p.caso_id
+              ? <button type="button" className="fin-link" onClick={() => irPara('casos', { id: p.caso_id! })}>{tituloCaso(p.caso_id)}</button>
+              : <Text size="2" weight="medium">Sem processo</Text>}
+            <div className="fin-secundario">{nomeCliente(p.cliente_id)}</div>
+          </>
+        )
+      },
+    },
+    { id: 'previsto', header: 'Previsto', meta: { monetaria: true } satisfies ColunaMeta, cell: ({ row }) => formatarMoeda(row.original.honorarios.previstos) },
+    { id: 'recebido', header: 'Recebido', meta: { monetaria: true, className: 'fin-receita' } satisfies ColunaMeta, cell: ({ row }) => formatarMoeda(row.original.honorarios.recebidos) },
+    {
+      id: 'aberto',
+      header: 'Em aberto',
+      meta: { monetaria: true } satisfies ColunaMeta,
+      cell: ({ row }) => (
+        <>
+          {formatarMoeda(row.original.honorarios.em_aberto)}
+          {row.original.honorarios.vencidos > 0 && <div className="fin-secundario fin-alerta">{formatarMoeda(row.original.honorarios.vencidos)} vencidos</div>}
+        </>
+      ),
+    },
+    { id: 'custas', header: 'Custas', meta: { monetaria: true } satisfies ColunaMeta, cell: ({ row }) => formatarMoeda(row.original.custas.gastas) },
+    {
+      id: 'cobrar',
+      header: 'A cobrar',
+      meta: { monetaria: true } satisfies ColunaMeta,
+      cell: ({ row }) => (
+        <>
+          {formatarMoeda(row.original.custas.a_reembolsar)}
+          {row.original.custas.reembolso_pendente > 0 && <div className="fin-secundario">{formatarMoeda(row.original.custas.reembolso_pendente)} cobradas</div>}
+        </>
+      ),
+    },
+    { id: 'repasse', header: 'Repasse pend.', meta: { monetaria: true } satisfies ColunaMeta, cell: ({ row }) => formatarMoeda(row.original.repasses.pendente) },
+    {
+      id: 'saldo',
+      header: 'Saldo',
+      meta: { monetaria: true } satisfies ColunaMeta,
+      cell: ({ row }) => (
+        <span className={`fin-valor ${row.original.saldo < 0 ? 'fin-despesa' : 'fin-receita'}`}>
+          {formatarMoeda(row.original.saldo)}
+        </span>
+      ),
+    },
+  ]
 
   return (
     <Flex direction="column" gap="5">
@@ -60,39 +133,18 @@ export default function PorProcesso({ abas }: { abas: ReactNode }) {
             ))}
           </ul>
         ) : (
-          <div className="fin-rolagem">
-            <table aria-label="Situação financeira por processo" className="fin-tabela">
-              <thead>
-                <tr>
-                  <th>Processo</th>
-                  <th className="fin-num">Previsto</th><th className="fin-num">Recebido</th><th className="fin-num">Em aberto</th>
-                  <th className="fin-num">Custas</th><th className="fin-num">A cobrar</th><th className="fin-num">Repasse pend.</th>
-                  <th className="fin-num">Saldo</th>
-                </tr>
-              </thead>
-              <tbody>
-                {linhas.map(p => (
-                  <tr key={p.caso_id ?? 'sem-processo'}>
-                    <td>
-                      <div className="tabela-celula-limitada">
-                        {p.caso_id
-                          ? <button type="button" className="fin-link" onClick={() => irPara('casos', { id: p.caso_id! })}>{tituloCaso(p.caso_id)}</button>
-                          : <Text size="2" weight="medium">Sem processo</Text>}
-                        <div className="fin-secundario">{nomeCliente(p.cliente_id)}</div>
-                      </div>
-                    </td>
-                    <td className="fin-num">{formatarMoeda(p.honorarios.previstos)}</td>
-                    <td className="fin-num fin-receita">{formatarMoeda(p.honorarios.recebidos)}</td>
-                    <td className="fin-num">{formatarMoeda(p.honorarios.em_aberto)}{p.honorarios.vencidos > 0 && <div className="fin-secundario fin-alerta">{formatarMoeda(p.honorarios.vencidos)} vencidos</div>}</td>
-                    <td className="fin-num">{formatarMoeda(p.custas.gastas)}</td>
-                    <td className="fin-num">{formatarMoeda(p.custas.a_reembolsar)}{p.custas.reembolso_pendente > 0 && <div className="fin-secundario">{formatarMoeda(p.custas.reembolso_pendente)} cobradas</div>}</td>
-                    <td className="fin-num">{formatarMoeda(p.repasses.pendente)}</td>
-                    <td className={`fin-num fin-valor ${p.saldo < 0 ? 'fin-despesa' : 'fin-receita'}`}>{formatarMoeda(p.saldo)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <TabelaDados
+            dados={linhas}
+            colunas={colunasTabela}
+            getRowId={p => p.caso_id ?? 'sem-processo'}
+            ariaLabel="Situação financeira por processo"
+            className="fin-tabela"
+            sorting={sorting}
+            ordenacaoManual
+            onSortingChange={atualizador => setSorting(typeof atualizador === 'function' ? atualizador(sorting) : atualizador)}
+            atalhosTeclado={false}
+            dicaAtalhos={false}
+          />
         ))}
         <Text as="p" size="1" color="gray">Saldo = valores recebidos menos valores pagos (custas e repasses já quitados). Valores a receber ou a pagar não entram no saldo.</Text>
       </>}

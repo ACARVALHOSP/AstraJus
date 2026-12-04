@@ -1,14 +1,15 @@
 import CabecalhoPagina from '../CabecalhoPagina'
 import { useAvisos } from '../Avisos'
-import TabelaResponsiva from '../TabelaResponsiva'
 import AcoesTabela from '../AcoesTabela'
 import Carregamento from '../Carregamento'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import type { SortingState } from '@tanstack/react-table'
 import { Info, Star } from 'lucide-react'
 import { AlertDialog, Badge, Button, Callout, Flex, IconButton, Select, Tabs, Text, TextField } from '@radix-ui/themes'
 import { useCliente } from '../api/ClienteContext'
 import { useNavegacao } from '../api/NavegacaoContext'
 import { useCasos, useClientes } from '../api/consultas'
+import { TabelaDados, type ColunaMeta, type ColunaTabela } from '../tabela'
 import type { PayloadProcesso } from './Processo'
 import type { PayloadPublicacoes } from './Publicacoes'
 import type { Caso } from './casos/ListaCasos'
@@ -267,35 +268,15 @@ export default function Historico() {
                   ))}
                 </ul>
               ) : (
-                <TabelaResponsiva principais={['Título', 'Nº do processo']}>
-                  <table aria-label="Processos favoritos" className="hist-tabela-processos">
-                    <thead>
-                      <tr>
-                        <th className="tabela-controle" aria-label="Favorito"></th>
-                        <th>Título</th>
-                        <th className="hist-col-numero">Nº do processo</th>
-                        <th className="hist-col-compromisso">Próximo compromisso</th>
-                        <th className="hist-col-mov">Última movimentação</th>
-                        <th className="tabela-acoes hist-col-acoes">Ações</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {casosVisiveis.map(c => (
-                        <tr key={c.id}>
-                          <td className="tabela-controle">{estrela(c)}</td>
-                          <td>
-                            <button type="button" className="hist-link" onClick={() => irPara('casos', { id: c.id })}>{formatarNomeExibicao(c.titulo) || '(sem título)'}</button>
-                            {nomeCliente(c.cliente_id) && <div className="casos-secundario">{nomeCliente(c.cliente_id)}</div>}
-                          </td>
-                          <td>{numeroProcesso(c)}</td>
-                          <td>{compromisso(c)}</td>
-                          <td>{movimentacao(c)}</td>
-                          <td className="tabela-acoes"><Button size="1" variant="soft" color="gray" onClick={() => irPara('casos', { id: c.id })}>Abrir</Button></td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </TabelaResponsiva>
+                <TabelaProcessosFavoritos
+                  casos={casosVisiveis}
+                  estrela={estrela}
+                  nomeCliente={nomeCliente}
+                  numeroProcesso={numeroProcesso}
+                  compromisso={compromisso}
+                  movimentacao={movimentacao}
+                  onAbrir={id => irPara('casos', { id })}
+                />
               )}
           </Flex>
         </Tabs.Content>
@@ -305,31 +286,11 @@ export default function Historico() {
             <div className="aj-filtros-linha">{campoBusca('Tribunal ou número')}</div>
             {!favoritosVisiveis.length ? vazio(favoritos.length ? 'Nenhuma consulta favorita com esta busca.' : 'Nenhuma consulta favorita ainda. Use a estrela ao consultar um processo no DataJud.')
               : (
-                <TabelaResponsiva principais={['Número do processo', 'Tribunal']}>
-                  <table aria-label="Consultas favoritas" className="hist-tabela-consultas">
-                    <thead>
-                      <tr>
-                        <th className="hist-col-tribunal">Tribunal</th>
-                        <th>Número do processo</th>
-                        <th className="tabela-acoes hist-col-acoes">Ações</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {favoritosVisiveis.map(fav => (
-                        <tr key={`${fav.tribunal}:${fav.numero}`}>
-                          <td><Badge color="gray" variant="soft">{(fav.tribunal || '?').toUpperCase()}</Badge></td>
-                          <td className="casos-data">{formatarNumeroCNJ(fav.numero)}</td>
-                          <td className="tabela-acoes">
-                            <Flex gap="1" justify="end" align="center">
-                              <Button size="1" variant="soft" color="gray" onClick={() => consultar(fav)}>Consultar</Button>
-                              <AcoesTabela rotulo={`favorito ${fav.numero}`} acoes={[{ texto: 'Remover dos favoritos', executar: () => tirarConsultaDosFavoritos(fav), perigo: true }]} />
-                            </Flex>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </TabelaResponsiva>
+                <TabelaConsultasFavoritas
+                  favoritos={favoritosVisiveis}
+                  onConsultar={consultar}
+                  onRemover={tirarConsultaDosFavoritos}
+                />
               )}
           </Flex>
         </Tabs.Content>
@@ -375,36 +336,14 @@ export default function Historico() {
                   ))}
                 </Flex>
               ) : (
-                <div className="hist-tabela-caixa">
-                  <table aria-label="Consultas recentes" className="hist-tabela">
-                    <thead>
-                      <tr>
-                        <th className="hist-col-hora">Hora</th>
-                        <th className="hist-col-tipo">Tipo</th>
-                        <th>Consulta</th>
-                        <th className="hist-col-acoes-hist">Ações</th>
-                      </tr>
-                    </thead>
-                    {grupos.map(g => (
-                      <tbody key={g.titulo}>
-                        <tr className="hist-grupo">
-                          <th colSpan={4} scope="colgroup">{g.titulo} <span>· {g.itens.length} {g.itens.length === 1 ? 'consulta' : 'consultas'}</span></th>
-                        </tr>
-                        {g.itens.map(item => {
-                          const d = descreverConsulta(item)
-                          return (
-                            <tr key={item.quando}>
-                              <td className="hist-hora">{horario(item)}</td>
-                              <td>{seloTipo(item)}</td>
-                              <td><div className="hist-titulo">{d.titulo}</div><div className="casos-secundario">{d.detalhe}</div></td>
-                              <td><Flex gap="1" justify="end" align="center"><Button size="1" variant="soft" color="gray" onClick={() => repetir(item)}>Repetir</Button>{menuHistorico(item)}</Flex></td>
-                            </tr>
-                          )
-                        })}
-                      </tbody>
-                    ))}
-                  </table>
-                </div>
+                <TabelaConsultasRecentes
+                  grupos={grupos}
+                  horario={horario}
+                  seloTipo={seloTipo}
+                  descreverConsulta={descreverConsulta}
+                  onRepetir={repetir}
+                  menuHistorico={menuHistorico}
+                />
               )}
           </Flex>
         </Tabs.Content>
@@ -423,5 +362,185 @@ export default function Historico() {
         </AlertDialog.Content>
       </AlertDialog.Root>
     </Flex>
+  )
+}
+
+function TabelaProcessosFavoritos({
+  casos,
+  estrela,
+  nomeCliente,
+  numeroProcesso,
+  compromisso,
+  movimentacao,
+  onAbrir,
+}: {
+  casos: Caso[]
+  estrela: (c: Caso) => ReactNode
+  nomeCliente: (id?: string) => string
+  numeroProcesso: (c: Caso) => ReactNode
+  compromisso: (c: Caso) => ReactNode
+  movimentacao: (c: Caso) => ReactNode
+  onAbrir: (id: string) => void
+}) {
+  const [sorting, setSorting] = useState<SortingState>([{ id: 'titulo', desc: false }])
+  const ordenados = useMemo(() => {
+    const regra = sorting[0]
+    if (!regra) return casos
+    const fator = regra.desc ? -1 : 1
+    return [...casos].sort((a, b) => {
+      if (regra.id === 'numero') return (a.processos?.[0] ?? '').localeCompare(b.processos?.[0] ?? '') * fator
+      if (regra.id === 'compromisso') return (a.proximo_compromisso?.data ?? '9999').localeCompare(b.proximo_compromisso?.data ?? '9999') * fator
+      if (regra.id === 'movimentacao') return (a.ultima_movimentacao_data ?? '').localeCompare(b.ultima_movimentacao_data ?? '') * fator
+      return (a.titulo ?? '').localeCompare(b.titulo ?? '', 'pt-BR') * fator
+    })
+  }, [casos, sorting])
+
+  const colunas: ColunaTabela<Caso>[] = [
+    { id: 'fav', enableSorting: false, header: () => <span className="aj-sr-only">Favorito</span>, meta: { controle: true } satisfies ColunaMeta, cell: ({ row }) => estrela(row.original) },
+    {
+      id: 'titulo',
+      header: 'Título',
+      cell: ({ row }) => (
+        <>
+          <button type="button" className="hist-link" onClick={() => onAbrir(row.original.id)}>{formatarNomeExibicao(row.original.titulo) || '(sem título)'}</button>
+          {nomeCliente(row.original.cliente_id) && <div className="casos-secundario">{nomeCliente(row.original.cliente_id)}</div>}
+        </>
+      ),
+    },
+    { id: 'numero', header: 'Nº do processo', meta: { className: 'hist-col-numero', numerica: true } satisfies ColunaMeta, cell: ({ row }) => numeroProcesso(row.original) },
+    { id: 'compromisso', header: 'Próximo compromisso', meta: { className: 'hist-col-compromisso' } satisfies ColunaMeta, cell: ({ row }) => compromisso(row.original) },
+    { id: 'movimentacao', header: 'Última movimentação', meta: { className: 'hist-col-mov' } satisfies ColunaMeta, cell: ({ row }) => movimentacao(row.original) },
+    {
+      id: 'acoes',
+      header: 'Ações',
+      enableSorting: false,
+      meta: { acoes: true, className: 'hist-col-acoes' } satisfies ColunaMeta,
+      cell: ({ row }) => <Button size="1" variant="soft" color="gray" onClick={() => onAbrir(row.original.id)}>Abrir</Button>,
+    },
+  ]
+
+  return (
+    <TabelaDados
+      dados={ordenados}
+      colunas={colunas}
+      getRowId={c => c.id}
+      ariaLabel="Processos favoritos"
+      className="hist-tabela-processos"
+      sorting={sorting}
+      ordenacaoManual
+      onSortingChange={atualizador => setSorting(typeof atualizador === 'function' ? atualizador(sorting) : atualizador)}
+      atalhosTeclado={false}
+      dicaAtalhos={false}
+    />
+  )
+}
+
+function TabelaConsultasFavoritas({
+  favoritos,
+  onConsultar,
+  onRemover,
+}: {
+  favoritos: Favorito[]
+  onConsultar: (fav: Favorito) => void
+  onRemover: (fav: Favorito) => void
+}) {
+  const [sorting, setSorting] = useState<SortingState>([{ id: 'tribunal', desc: false }])
+  const ordenados = useMemo(() => {
+    const regra = sorting[0]
+    if (!regra) return favoritos
+    const fator = regra.desc ? -1 : 1
+    return [...favoritos].sort((a, b) => {
+      if (regra.id === 'numero') return a.numero.localeCompare(b.numero) * fator
+      return (a.tribunal || '').localeCompare(b.tribunal || '', 'pt-BR') * fator
+    })
+  }, [favoritos, sorting])
+
+  const colunas: ColunaTabela<Favorito>[] = [
+    { id: 'tribunal', header: 'Tribunal', meta: { className: 'hist-col-tribunal' } satisfies ColunaMeta, cell: ({ row }) => <Badge color="gray" variant="soft">{(row.original.tribunal || '?').toUpperCase()}</Badge> },
+    { id: 'numero', header: 'Número do processo', meta: { numerica: true } satisfies ColunaMeta, cell: ({ row }) => <span className="aj-cnj">{formatarNumeroCNJ(row.original.numero)}</span> },
+    {
+      id: 'acoes',
+      header: 'Ações',
+      enableSorting: false,
+      meta: { acoes: true, className: 'hist-col-acoes' } satisfies ColunaMeta,
+      cell: ({ row }) => (
+        <Flex gap="1" justify="end" align="center">
+          <Button size="1" variant="soft" color="gray" onClick={() => onConsultar(row.original)}>Consultar</Button>
+          <AcoesTabela rotulo={`favorito ${row.original.numero}`} acoes={[{ texto: 'Remover dos favoritos', executar: () => onRemover(row.original), perigo: true }]} />
+        </Flex>
+      ),
+    },
+  ]
+
+  return (
+    <TabelaDados
+      dados={ordenados}
+      colunas={colunas}
+      getRowId={fav => `${fav.tribunal}:${fav.numero}`}
+      ariaLabel="Consultas favoritas"
+      className="hist-tabela-consultas"
+      sorting={sorting}
+      ordenacaoManual
+      onSortingChange={atualizador => setSorting(typeof atualizador === 'function' ? atualizador(sorting) : atualizador)}
+      atalhosTeclado={false}
+      dicaAtalhos={false}
+    />
+  )
+}
+
+function TabelaConsultasRecentes({
+  grupos,
+  horario,
+  seloTipo,
+  descreverConsulta,
+  onRepetir,
+  menuHistorico,
+}: {
+  grupos: Array<{ titulo: string; itens: ItemHistorico[] }>
+  horario: (item: ItemHistorico) => string
+  seloTipo: (item: ItemHistorico) => ReactNode
+  descreverConsulta: (item: ItemHistorico) => { titulo: string; detalhe: string }
+  onRepetir: (item: ItemHistorico) => void
+  menuHistorico: (item: ItemHistorico) => ReactNode
+}) {
+  const linhas = useMemo(() => grupos.flatMap(g => g.itens.map(item => ({ item, grupo: g.titulo }))), [grupos])
+  const colunas: ColunaTabela<{ item: ItemHistorico; grupo: string }>[] = [
+    { id: 'hora', header: 'Hora', enableSorting: false, meta: { className: 'hist-col-hora', numerica: true } satisfies ColunaMeta, cell: ({ row }) => <span className="hist-hora">{horario(row.original.item)}</span> },
+    { id: 'tipo', header: 'Tipo', enableSorting: false, meta: { className: 'hist-col-tipo' } satisfies ColunaMeta, cell: ({ row }) => seloTipo(row.original.item) },
+    {
+      id: 'consulta',
+      header: 'Consulta',
+      enableSorting: false,
+      cell: ({ row }) => {
+        const d = descreverConsulta(row.original.item)
+        return <><div className="hist-titulo">{d.titulo}</div><div className="casos-secundario">{d.detalhe}</div></>
+      },
+    },
+    {
+      id: 'acoes',
+      header: 'Ações',
+      enableSorting: false,
+      meta: { acoes: true, className: 'hist-col-acoes-hist' } satisfies ColunaMeta,
+      cell: ({ row }) => (
+        <Flex gap="1" justify="end" align="center">
+          <Button size="1" variant="soft" color="gray" onClick={() => onRepetir(row.original.item)}>Repetir</Button>
+          {menuHistorico(row.original.item)}
+        </Flex>
+      ),
+    },
+  ]
+
+  return (
+    <TabelaDados
+      dados={linhas}
+      colunas={colunas}
+      getRowId={r => r.item.quando}
+      ariaLabel="Consultas recentes"
+      className="hist-tabela"
+      atalhosTeclado={false}
+      dicaAtalhos={false}
+      grupoDe={r => r.grupo}
+      renderCabecalhoGrupo={(grupo, qtd) => <>{grupo} <span>· {qtd} {qtd === 1 ? 'consulta' : 'consultas'}</span></>}
+    />
   )
 }

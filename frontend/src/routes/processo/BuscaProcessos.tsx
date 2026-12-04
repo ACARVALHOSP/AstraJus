@@ -1,13 +1,14 @@
-import { useState, type FormEvent } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
+import type { SortingState } from '@tanstack/react-table'
 import { Badge, Button, Callout, Flex, Select, Text, TextField } from '@radix-ui/themes'
 import { AlertTriangle, Info } from 'lucide-react'
 import Carregamento from '../../Carregamento'
 import CampoData from '../../CampoData'
-import TabelaResponsiva from '../../TabelaResponsiva'
 import { useCliente } from '../../api/ClienteContext'
 import { ErroMCP } from '../../api/mcpClient'
 import { TRIBUNAIS } from '../../api/tribunais'
 import { formatarDataSimples, formatarNumeroCNJ } from '../../utils/formatadores'
+import { TabelaDados, type ColunaMeta, type ColunaTabela } from '../../tabela'
 import CampoTpu from './CampoTpu'
 import { FILTROS_VAZIOS, juntarPaginas, montarArgsBusca, type FiltrosBusca, type ItemTpu, type ResumoProcesso } from './buscaProcessos'
 
@@ -159,47 +160,13 @@ export default function BuscaProcessos({ onAbrir }: { onAbrir: (tribunal: string
         {itens && itens.length > 0 && (
           <Flex direction="column" gap="4">
             <Text size="2" color="gray">Mostrando {itens.length} de {total.toLocaleString('pt-BR')} processo(s), dos mais recentes aos mais antigos.</Text>
-            <TabelaResponsiva principais={['Processo', 'Classe']}>
-              <table aria-label="Processos encontrados no DataJud">
-                <thead>
-                  <tr>
-                    <th>Processo</th>
-                    <th>Classe</th>
-                    <th>Órgão julgador</th>
-                    <th>Ajuizado em</th>
-                    <th className="tabela-acoes">Ações</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {itens.map(p => (
-                    <tr key={`${p.numeroProcesso}|${p.grau}`}>
-                      <td>
-                        {formatarNumeroCNJ(p.numeroProcesso) || 'não informado'}{' '}
-                        <Badge color="purple" size="1">{p.grau ?? '?'}</Badge>
-                      </td>
-                      <td>{p.classe ?? 'não informada'}{p.classe_caminho?.length ? <Text as="div" size="1" color="gray">{p.classe_caminho.slice(-2).join(' › ')}</Text> : null}</td>
-                      <td>
-                        {p.orgaoJulgador && p.orgao_julgador_codigo
-                          ? (
-                            <Button type="button" variant="ghost" size="1" disabled={buscando}
-                              title="Filtrar por este órgão julgador" onClick={() => filtrarPorOrgao(p.orgao_julgador_codigo as number, p.orgaoJulgador as string)}>
-                              {p.orgaoJulgador}
-                            </Button>
-                          )
-                          : (p.orgaoJulgador ?? 'não informado')}
-                        {p.orgao_julgador_codigo ? <Text as="div" size="1" color="gray">código {p.orgao_julgador_codigo}</Text> : null}
-                      </td>
-                      <td>{formatarDataSimples(p.dataAjuizamento)}</td>
-                      <td className="tabela-acoes">
-                        {p.numeroProcesso && (
-                          <Button size="1" variant="soft" onClick={() => onAbrir(tribunalBuscado, p.numeroProcesso as string)}>Abrir</Button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </TabelaResponsiva>
+            <TabelaBuscaDatajud
+              itens={itens}
+              buscando={buscando}
+              tribunalBuscado={tribunalBuscado}
+              onFiltrarOrgao={filtrarPorOrgao}
+              onAbrir={onAbrir}
+            />
             {cursor && (
               <div>
                 <Button size="2" variant="soft" color="gray" disabled={buscando} onClick={() => buscar(true)}>
@@ -211,5 +178,100 @@ export default function BuscaProcessos({ onAbrir }: { onAbrir: (tribunal: string
         )}
       </div>
     </Flex>
+  )
+}
+
+function TabelaBuscaDatajud({
+  itens,
+  buscando,
+  tribunalBuscado,
+  onFiltrarOrgao,
+  onAbrir,
+}: {
+  itens: ResumoProcesso[]
+  buscando: boolean
+  tribunalBuscado: string
+  onFiltrarOrgao: (codigo: number, nome: string) => void
+  onAbrir: (tribunal: string, numero: string) => void
+}) {
+  const [sorting, setSorting] = useState<SortingState>([{ id: 'data', desc: true }])
+  const ordenados = useMemo(() => {
+    const regra = sorting[0]
+    if (!regra) return itens
+    const fator = regra.desc ? -1 : 1
+    return [...itens].sort((a, b) => {
+      if (regra.id === 'processo') return (a.numeroProcesso ?? '').localeCompare(b.numeroProcesso ?? '', 'pt-BR') * fator
+      if (regra.id === 'classe') return (a.classe ?? '').localeCompare(b.classe ?? '', 'pt-BR') * fator
+      if (regra.id === 'orgao') return (a.orgaoJulgador ?? '').localeCompare(b.orgaoJulgador ?? '', 'pt-BR') * fator
+      return (a.dataAjuizamento ?? '').localeCompare(b.dataAjuizamento ?? '') * fator
+    })
+  }, [itens, sorting])
+
+  const colunas: ColunaTabela<ResumoProcesso>[] = [
+    {
+      id: 'processo',
+      header: 'Processo',
+      meta: { numerica: true } satisfies ColunaMeta,
+      cell: ({ row }) => (
+        <>
+          <span className="aj-cnj">{formatarNumeroCNJ(row.original.numeroProcesso) || 'não informado'}</span>{' '}
+          <Badge color="purple" size="1">{row.original.grau ?? '?'}</Badge>
+        </>
+      ),
+    },
+    {
+      id: 'classe',
+      header: 'Classe',
+      cell: ({ row }) => (
+        <>
+          {row.original.classe ?? 'não informada'}
+          {row.original.classe_caminho?.length ? <Text as="div" size="1" color="gray">{row.original.classe_caminho.slice(-2).join(' › ')}</Text> : null}
+        </>
+      ),
+    },
+    {
+      id: 'orgao',
+      header: 'Órgão julgador',
+      cell: ({ row }) => {
+        const p = row.original
+        return (
+          <>
+            {p.orgaoJulgador && p.orgao_julgador_codigo
+              ? (
+                <Button type="button" variant="ghost" size="1" disabled={buscando}
+                  title="Filtrar por este órgão julgador" onClick={() => onFiltrarOrgao(p.orgao_julgador_codigo as number, p.orgaoJulgador as string)}>
+                  {p.orgaoJulgador}
+                </Button>
+              )
+              : (p.orgaoJulgador ?? 'não informado')}
+            {p.orgao_julgador_codigo ? <Text as="div" size="1" color="gray">código {p.orgao_julgador_codigo}</Text> : null}
+          </>
+        )
+      },
+    },
+    { id: 'data', header: 'Ajuizado em', meta: { numerica: true } satisfies ColunaMeta, cell: ({ row }) => formatarDataSimples(row.original.dataAjuizamento) },
+    {
+      id: 'acoes',
+      header: 'Ações',
+      enableSorting: false,
+      meta: { acoes: true } satisfies ColunaMeta,
+      cell: ({ row }) => row.original.numeroProcesso ? (
+        <Button size="1" variant="soft" onClick={() => onAbrir(tribunalBuscado, row.original.numeroProcesso as string)}>Abrir</Button>
+      ) : null,
+    },
+  ]
+
+  return (
+    <TabelaDados
+      dados={ordenados}
+      colunas={colunas}
+      getRowId={p => `${p.numeroProcesso}|${p.grau}`}
+      ariaLabel="Processos encontrados no DataJud"
+      sorting={sorting}
+      ordenacaoManual
+      onSortingChange={atualizador => setSorting(typeof atualizador === 'function' ? atualizador(sorting) : atualizador)}
+      atalhosTeclado={false}
+      dicaAtalhos={false}
+    />
   )
 }

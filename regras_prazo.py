@@ -622,6 +622,23 @@ class Repositorio:
             caso = c.execute("SELECT acao FROM casos WHERE id = ?", (caso_id,)).fetchone()
             if caso is None:
                 return None
+            if origem == "publicacao":
+                ja_tem_atividade = c.execute(
+                    "SELECT 1 FROM caso_atividades WHERE caso_id = ? AND ("
+                    "origem_djen_hash = ? "
+                    "OR COALESCE(observacoes, '') LIKE ? "
+                    "OR COALESCE(observacoes, '') LIKE ?"
+                    ") LIMIT 1",
+                    (caso_id, origem_id, f"%Publicação DJEN: {origem_id}\n%", f"%Publicação DJEN: {origem_id}"),
+                ).fetchone()
+                if ja_tem_atividade is not None:
+                    return []
+                ja_aplicado = c.execute(
+                    "SELECT 1 FROM regra_prazo_decisoes WHERE origem = 'publicacao' AND origem_id = ? AND acao = 'aplicado' LIMIT 1",
+                    (origem_id,),
+                ).fetchone()
+                if ja_aplicado is not None:
+                    return []
             classes = [caso[0]] if caso[0] else []
             assuntos = []
             for classe, lista in c.execute("SELECT classe, assuntos FROM caso_processo_capa WHERE caso_id = ?", (caso_id,)):

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { calcularVencimento, resumoDaRegra } from '../src/routes/casos/regrasPrazo.ts'
+import {
+  calcularVencimento, filtrarSugestoesVigentes, prazoUltrapassado, publicacaoTemAtividade, resumoDaRegra,
+} from '../src/routes/casos/regrasPrazo.ts'
 
 const tipo = (dados = {}) => ({
   id: 'tipo-1', nome: 'Contestação', dias: 5, contagem: 'uteis', base_legal: null,
@@ -101,4 +103,41 @@ test('resumo da regra mostra escopo, palavras e a combinação', () => {
     resumoDaRegra({ escopo: [], palavras: 'contestar', tipos_publicacao: ['Intimação', 'Despacho'], combinacao: 'ou' }),
     'publicação do tipo “Intimação”, “Despacho” ou palavras-chave: contestar',
   )
+})
+
+test('prazoUltrapassado e filtrarSugestoesVigentes removem prazos vencidos antes de hoje', async () => {
+  assert.equal(prazoUltrapassado('2026-11-19', '2026-11-20'), true)
+  assert.equal(prazoUltrapassado('2026-11-20', '2026-11-20'), false)
+  assert.equal(prazoUltrapassado('2026-11-21', '2026-11-20'), false)
+
+  const cliente = clienteFalso()
+  const tipoCurto = tipo({ id: 't-curto', dias: 5 })    // 12/11 -> vence 20/11
+  const tipoLongo = tipo({ id: 't-longo', dias: 15 })   // 12/11 -> vence depois de 21/11
+  const regra = { id: 'r1', nome: 'R', tipo_id: 't1', escopo: [], palavras: '', combinacao: 'e', ativo: true }
+  const itens = [
+    { evento: { data: '2026-11-12' }, sugestao: { regra: { ...regra, id: 'r-curto' }, tipo: tipoCurto, correspondeu_a: null, termos: [] } },
+    { evento: { data: '2026-11-12' }, sugestao: { regra: { ...regra, id: 'r-curto-2' }, tipo: tipoCurto, correspondeu_a: null, termos: [] } },
+    { evento: { data: '2026-11-12' }, sugestao: { regra: { ...regra, id: 'r-longo' }, tipo: tipoLongo, correspondeu_a: null, termos: [] } },
+  ]
+  const vigentes = await filtrarSugestoesVigentes(cliente, {
+    itens, tribunal: 'tjsp', municipio: 'Campinas', hoje: '2026-11-21',
+  })
+  assert.deepEqual(vigentes.map(v => v.sugestao.regra.id), ['r-longo'])
+  assert.ok(vigentes[0].vencimento.data >= '2026-11-21')
+  // O cache por (base, tipo.id) evita repetir a consulta para r-curto e r-curto-2 (2 tipos -> 2 consultas).
+  assert.equal(cliente.consultas.length, 2)
+
+  // Quando vence exatamente hoje, ainda é sugerido.
+  const venceHoje = await filtrarSugestoesVigentes(clienteFalso(), {
+    itens: [itens[0]], tribunal: 'tjsp', municipio: 'Campinas', hoje: '2026-11-20',
+  })
+  assert.equal(venceHoje.length, 1)
+})
+
+test('publicacaoTemAtividade reconhece origem_djen_hash e marcador legado', () => {
+  assert.equal(publicacaoTemAtividade('h1', [{ origem_djen_hash: 'h1', observacoes: null }]), true)
+  assert.equal(publicacaoTemAtividade('h2', [{ origem_djen_hash: null, observacoes: 'Nota\nPublicação DJEN: h2\n{"publicacao":"h2"}' }]), true)
+  assert.equal(publicacaoTemAtividade('h3', [{ origem_djen_hash: null, observacoes: '{"publicacao":"h3"}' }]), true)
+  assert.equal(publicacaoTemAtividade('h1', [{ origem_djen_hash: 'h10', observacoes: 'Publicação DJEN: h10' }]), false)
+  assert.equal(publicacaoTemAtividade('', [{ origem_djen_hash: '' }]), false)
 })

@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { SortingState } from '@tanstack/react-table'
+import { TabelaDados, type ColunaMeta, type ColunaTabela } from '../../tabela'
 import {
   AlertDialog,
   Badge,
@@ -294,47 +296,67 @@ export default function DossieAntiabusivo() {
           </Flex>
         </Card>
       ) : lista && (
-        <Table.Root variant="surface">
-          <Table.Header>
-            <Table.Row>
-              <Table.ColumnHeaderCell>Cliente</Table.ColumnHeaderCell>
-              <Table.ColumnHeaderCell>Tipo</Table.ColumnHeaderCell>
-              <Table.ColumnHeaderCell>Réu</Table.ColumnHeaderCell>
-              <Table.ColumnHeaderCell>Comarca</Table.ColumnHeaderCell>
-              <Table.ColumnHeaderCell>Situação</Table.ColumnHeaderCell>
-              <Table.ColumnHeaderCell>Atualizado</Table.ColumnHeaderCell>
-              <Table.ColumnHeaderCell />
-            </Table.Row>
-          </Table.Header>
-          <Table.Body>
-            {lista.dossies.map((d) => (
-              <Table.Row key={d.id} onClick={() => setDossieId(d.id)} style={{ cursor: 'pointer' }}>
-                <Table.RowHeaderCell>{d.cliente_nome}</Table.RowHeaderCell>
-                <Table.Cell>{lista.tipos[d.tipo]?.rotulo ?? d.tipo}</Table.Cell>
-                <Table.Cell>{d.reu || '—'}</Table.Cell>
-                <Table.Cell>{d.comarca || '—'}</Table.Cell>
-                <Table.Cell>
-                  {d.pronto
-                    ? <Badge color="green">Pronto</Badge>
-                    : <Badge color="amber">{d.pendencias} {d.pendencias === 1 ? 'pendência' : 'pendências'}</Badge>}
-                </Table.Cell>
-                <Table.Cell>{isoParaDdMmAaaa(d.atualizado_em.slice(0, 10)) ?? '—'}</Table.Cell>
-                <Table.Cell justify="end">
-                  <Button
-                    size="1"
-                    variant="soft"
-                    aria-label={`Abrir dossiê de ${d.cliente_nome}`}
-                    onClick={(e) => { e.stopPropagation(); setDossieId(d.id) }}
-                  >
-                    Abrir
-                  </Button>
-                </Table.Cell>
-              </Table.Row>
-            ))}
-          </Table.Body>
-        </Table.Root>
+        <TabelaDossies lista={lista} onAbrir={setDossieId} />
       )}
     </Flex>
+  )
+}
+
+function TabelaDossies({ lista, onAbrir }: { lista: ListaResposta; onAbrir: (id: string) => void }) {
+  const [sorting, setSorting] = useState<SortingState>([{ id: 'atualizado', desc: true }])
+  const ordenados = useMemo(() => {
+    const regra = sorting[0]
+    if (!regra) return lista.dossies
+    const fator = regra.desc ? -1 : 1
+    return [...lista.dossies].sort((a, b) => {
+      if (regra.id === 'cliente') return a.cliente_nome.localeCompare(b.cliente_nome, 'pt-BR') * fator
+      if (regra.id === 'tipo') return (lista.tipos[a.tipo]?.rotulo ?? a.tipo).localeCompare(lista.tipos[b.tipo]?.rotulo ?? b.tipo, 'pt-BR') * fator
+      if (regra.id === 'reu') return (a.reu || '').localeCompare(b.reu || '', 'pt-BR') * fator
+      if (regra.id === 'comarca') return (a.comarca || '').localeCompare(b.comarca || '', 'pt-BR') * fator
+      if (regra.id === 'situacao') return ((a.pronto ? 0 : a.pendencias) - (b.pronto ? 0 : b.pendencias)) * fator
+      return a.atualizado_em.localeCompare(b.atualizado_em) * fator
+    })
+  }, [lista, sorting])
+
+  const colunas: ColunaTabela<ListaResposta['dossies'][number]>[] = [
+    { id: 'cliente', header: 'Cliente', cell: ({ row }) => <Text weight="medium">{row.original.cliente_nome}</Text> },
+    { id: 'tipo', header: 'Tipo', cell: ({ row }) => lista.tipos[row.original.tipo]?.rotulo ?? row.original.tipo },
+    { id: 'reu', header: 'Réu', cell: ({ row }) => row.original.reu || '—' },
+    { id: 'comarca', header: 'Comarca', cell: ({ row }) => row.original.comarca || '—' },
+    {
+      id: 'situacao',
+      header: 'Situação',
+      cell: ({ row }) => row.original.pronto
+        ? <Badge color="green">Pronto</Badge>
+        : <Badge color="amber">{row.original.pendencias} {row.original.pendencias === 1 ? 'pendência' : 'pendências'}</Badge>,
+    },
+    { id: 'atualizado', header: 'Atualizado', meta: { numerica: true } satisfies ColunaMeta, cell: ({ row }) => isoParaDdMmAaaa(row.original.atualizado_em.slice(0, 10)) ?? '—' },
+    {
+      id: 'acoes',
+      header: '',
+      enableSorting: false,
+      meta: { acoes: true } satisfies ColunaMeta,
+      cell: ({ row }) => (
+        <Button size="1" variant="soft" aria-label={`Abrir dossiê de ${row.original.cliente_nome}`} onClick={() => onAbrir(row.original.id)}>
+          Abrir
+        </Button>
+      ),
+    },
+  ]
+
+  return (
+    <TabelaDados
+      dados={ordenados}
+      colunas={colunas}
+      getRowId={d => d.id}
+      ariaLabel="Dossiês antiabusivo"
+      sorting={sorting}
+      ordenacaoManual
+      onSortingChange={atualizador => setSorting(typeof atualizador === 'function' ? atualizador(sorting) : atualizador)}
+      onRowClick={(_, id) => onAbrir(id)}
+      atalhosTeclado={false}
+      dicaAtalhos={false}
+    />
   )
 }
 

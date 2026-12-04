@@ -240,6 +240,11 @@
   color: var(--gray-11);
 }
 
+.td-linha-expandida td {
+  background: var(--gray-2);
+  padding: var(--space-3) var(--space-4) !important;
+}
+
 .td-rodape {
   display: flex;
   flex-wrap: wrap;

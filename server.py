@@ -6664,9 +6664,15 @@ class _AutenticacaoBearer:
         if not reservou:
             await _json(send, 409, _erro("Esta regra já foi aplicada ou dispensada para este evento."))
             return
+        origem_djen_hash = None
+        if origem == "publicacao":
+            pub = self.publicacoes.obter(origem_id)
+            if pub is not None and pub.get("caso_id") == caso_id:
+                origem_djen_hash = origem_id
         try:
             atividade = self.gestao.criar_atividade(
-                caso_id, "prazo", titulo, data, None, observacoes, lambda: datetime.now(timezone.utc))
+                caso_id, "prazo", titulo, data, None, observacoes, lambda: datetime.now(timezone.utc),
+                origem_djen_hash=origem_djen_hash)
         except Exception:
             log.exception("Regra de prazo: falha ao criar o prazo (processo %s, regra %s)", caso_id, regra_id)
             try:

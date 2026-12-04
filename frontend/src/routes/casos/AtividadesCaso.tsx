@@ -4,8 +4,8 @@ import { gerarDossie } from '../atividades/dossie'
 import { useContraprovas } from '../atividades/useContraprovas'
 import { useAvisos } from '../../Avisos'
 import Carregamento from '../../Carregamento'
-import TabelaResponsiva from '../../TabelaResponsiva'
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { RowSelectionState, SortingState } from '@tanstack/react-table'
 import { useQuery } from '@tanstack/react-query'
 import { AlertDialog, Badge, Button, Callout, Checkbox, Flex, IconButton, Text } from '@radix-ui/themes'
 import { AlertTriangle, ChevronDown, ChevronRight, Info } from 'lucide-react'
@@ -15,6 +15,7 @@ import { ErroMCP } from '../../api/mcpClient'
 import { enviarJson } from '../../api/rest'
 import { formatarNomeExibicao } from '../../utils/formatadores'
 import { useEstreita } from '../../utils/useEstreita'
+import { BarraLoteFlutuante, TabelaDados, type ColunaMeta, type ColunaTabela } from '../../tabela'
 import {
   COR_STATUS, COR_TIPO, dataCurta, grupoDe, isoLocal, ORDEM_GRUPOS, quandoRelativo, ROTULO_STATUS, ROTULO_TIPO, TITULO_GRUPO, type Grupo,
 } from '../atividades/dados'
@@ -89,7 +90,6 @@ export default function AtividadesCaso({ casoId, atividadeInicialId, onAlterado 
     return ORDEM_GRUPOS.map(g => ({ grupo: g as Grupo | null, itens: ordenadas.filter(a => grupoDe(a, hoje) === g) })).filter(g => g.itens.length)
   }, [situacao, abertas, concluidas, hoje])
   const lote = selecionadas.size > 0
-  const todasVisiveis = visiveis.length > 0 && visiveis.every(a => selecionadas.has(String(a.id)))
 
   type Par = [Atividade, Record<string, unknown>]
   async function aplicar(pares: Par[]) {
@@ -200,6 +200,85 @@ export default function AtividadesCaso({ casoId, atividadeInicialId, onAlterado 
   const atrasada = (a: Atividade) => a.status !== 'concluida' && grupoDe(a, hoje) === 'atrasadas'
   const situacaoSelo = (a: Atividade) => <Badge color={COR_STATUS[a.status] ?? 'gray'} variant="soft" radius="full">{ROTULO_STATUS[a.status] ?? a.status}</Badge>
 
+  const [sorting, setSorting] = useState<SortingState>([{ id: 'quando', desc: false }])
+  const porData = sorting[0]?.id === 'quando' && !sorting[0]?.desc
+  const rowSelection = useMemo<RowSelectionState>(() => {
+    const m: RowSelectionState = {}
+    selecionadas.forEach(id => { m[id] = true })
+    return m
+  }, [selecionadas])
+  const linhasOrdenadas = useMemo(() => {
+    if (porData) return grupos.flatMap(g => g.itens)
+    const regra = sorting[0]
+    const fator = regra?.desc ? -1 : 1
+    return [...visiveis].sort((a, b) => {
+      if (regra?.id === 'atividade') return (a.titulo ?? '').localeCompare(b.titulo ?? '', 'pt-BR') * fator
+      if (regra?.id === 'responsavel') return (a.responsavel ?? '').localeCompare(b.responsavel ?? '', 'pt-BR') * fator
+      if (regra?.id === 'situacao') return (a.status ?? '').localeCompare(b.status ?? '', 'pt-BR') * fator
+      return (`${a.data ?? '9999'}${a.hora ?? ''}`).localeCompare(`${b.data ?? '9999'}${b.hora ?? ''}`) * fator
+    })
+  }, [porData, grupos, visiveis, sorting])
+
+  const colunasTabela: ColunaTabela<Atividade>[] = [
+    {
+      id: '__exp__',
+      enableSorting: false,
+      header: () => <span className="aj-sr-only">Detalhes</span>,
+      meta: { controle: true } satisfies ColunaMeta,
+      cell: ({ row }) => {
+        const a = row.original
+        const aberta = expandidas.has(String(a.id))
+        return (
+          <IconButton variant="ghost" size="1" aria-expanded={aberta} aria-label={`${aberta ? 'Recolher' : 'Expandir'} ${a.titulo}`} onClick={() => alternar('exp', String(a.id))}>
+            {aberta ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+          </IconButton>
+        )
+      },
+    },
+    {
+      id: 'quando',
+      header: 'Quando',
+      meta: { className: 'atividades-col-quando', numerica: true } satisfies ColunaMeta,
+      cell: ({ row }) => (
+        <>
+          <div className="atividades-data">{dataCurta(row.original.data)}</div>
+          <div className={atrasada(row.original) ? 'atividades-relativo atividades-alerta' : 'atividades-relativo'}>{quandoRelativo(row.original, hoje)}</div>
+        </>
+      ),
+    },
+    {
+      id: 'atividade',
+      header: 'Atividade',
+      cell: ({ row }) => tituloCelula(row.original),
+    },
+    {
+      id: 'responsavel',
+      header: 'Responsável',
+      meta: { className: 'atividades-col-resp' } satisfies ColunaMeta,
+      cell: ({ row }) => row.original.responsavel ? nomePessoa(row.original.responsavel) : <Text color="gray">Sem responsável</Text>,
+    },
+    {
+      id: 'checklist',
+      header: 'Checklist',
+      enableSorting: false,
+      meta: { className: 'atividades-col-checklist' } satisfies ColunaMeta,
+      cell: ({ row }) => checklist(row.original),
+    },
+    {
+      id: 'situacao',
+      header: 'Situação',
+      meta: { className: 'atividades-col-situacao' } satisfies ColunaMeta,
+      cell: ({ row }) => situacaoSelo(row.original),
+    },
+    {
+      id: 'acoes',
+      header: 'Ações',
+      enableSorting: false,
+      meta: { acoes: true, className: 'atividades-col-acoes' } satisfies ColunaMeta,
+      cell: ({ row }) => <Flex gap="1" justify="end" align="center">{acaoPrincipal(row.original)}{menu(row.original)}</Flex>,
+    },
+  ]
+
   return (
     <Flex direction="column" gap="4">
       <Flex align="center" gap="2" wrap="wrap">
@@ -216,16 +295,6 @@ export default function AtividadesCaso({ casoId, atividadeInicialId, onAlterado 
         </div>
         <Button size="2" ml="auto" onClick={() => { setEditando(null); setModalAberto(true) }}>Nova atividade</Button>
       </Flex>
-
-      {lote && (
-        <div className="atividades-lote" role="region" aria-label="Ações em lote">
-          <Text size="2" weight="bold">{selecionadas.size} selecionada(s)</Text>
-          {situacao === 'abertas'
-            ? <Button size="1" disabled={operando} onClick={() => atualizar(visiveis.filter(a => selecionadas.has(String(a.id))), { status: 'concluida' })}>Concluir</Button>
-            : <Button size="1" disabled={operando} onClick={() => atualizar(visiveis.filter(a => selecionadas.has(String(a.id))), { status: 'pendente' })}>Reabrir</Button>}
-          <Button size="1" variant="ghost" disabled={operando} onClick={() => setSelecionadas(new Set())}>Cancelar</Button>
-        </div>
-      )}
 
       <div aria-live="polite">
         {carregando && <Carregamento tipo="tabela" descricao="Carregando…" />}
@@ -277,69 +346,46 @@ export default function AtividadesCaso({ casoId, atividadeInicialId, onAlterado 
           ))}
         </div>
       ) : (
-        <TabelaResponsiva principais={['Atividade']}>
-          <table aria-label={situacao === 'abertas' ? 'Atividades abertas do processo' : 'Atividades concluídas do processo'} className="atividades-tabela">
-            <thead>
-              <tr>
-                <th aria-label="Detalhes" />
-                <th className="tabela-controle">
-                  <Checkbox aria-label="Selecionar todas" checked={todasVisiveis ? true : lote ? 'indeterminate' : false}
-                    onCheckedChange={() => setSelecionadas(todasVisiveis ? new Set() : new Set(visiveis.map(a => String(a.id))))} />
-                </th>
-                <th className="atividades-col-quando">Quando</th>
-                <th>Atividade</th>
-                <th className="atividades-col-resp">Responsável</th>
-                <th className="atividades-col-checklist">Checklist</th>
-                <th className="atividades-col-situacao">Situação</th>
-                <th className="tabela-acoes atividades-col-acoes">Ações</th>
-              </tr>
-            </thead>
-            <tbody>
-              {grupos.map(({ grupo, itens }) => (
-                <Fragment key={grupo ?? 'todas'}>
-                  {grupo && (
-                    <tr className="atividades-grupo">
-                      <td colSpan={8}>
-                        <span className={grupo === 'atrasadas' ? 'atividades-alerta' : undefined}>{TITULO_GRUPO[grupo]}</span>
-                        <span className="atividades-grupo-qtd">{itens.length}</span>
-                      </td>
-                    </tr>
-                  )}
-                  {itens.map(a => {
-                    const aberta = expandidas.has(String(a.id))
-                    return (
-                      <Fragment key={a.id}>
-                        <tr className={selecionadas.has(String(a.id)) ? 'atividades-selecionada' : undefined}>
-                          <td>
-                            <IconButton variant="ghost" size="1" aria-expanded={aberta} aria-label={`${aberta ? 'Recolher' : 'Expandir'} ${a.titulo}`} onClick={() => alternar('exp', String(a.id))}>
-                              {aberta ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                            </IconButton>
-                          </td>
-                          <td className="tabela-controle">
-                            <Checkbox aria-label={`Selecionar ${a.titulo}`} checked={selecionadas.has(String(a.id))} onCheckedChange={() => alternar('sel', String(a.id))} />
-                          </td>
-                          <td>
-                            <div className="atividades-data">{dataCurta(a.data)}</div>
-                            <div className={atrasada(a) ? 'atividades-relativo atividades-alerta' : 'atividades-relativo'}>{quandoRelativo(a, hoje)}</div>
-                          </td>
-                          <td>{tituloCelula(a)}</td>
-                          <td>{a.responsavel ? nomePessoa(a.responsavel) : <Text color="gray">Sem responsável</Text>}</td>
-                          <td>{checklist(a)}</td>
-                          <td>{situacaoSelo(a)}</td>
-                          <td className="tabela-acoes"><Flex gap="1" justify="end" align="center">{acaoPrincipal(a)}{menu(a)}</Flex></td>
-                        </tr>
-                        {aberta && (
-                          <tr><td colSpan={8} className="atividades-detalhes-celula">{detalhes(a)}</td></tr>
-                        )}
-                      </Fragment>
-                    )
-                  })}
-                </Fragment>
-              ))}
-            </tbody>
-          </table>
-        </TabelaResponsiva>
+        <TabelaDados
+          dados={linhasOrdenadas}
+          colunas={colunasTabela}
+          getRowId={a => String(a.id)}
+          ariaLabel={situacao === 'abertas' ? 'Atividades abertas do processo' : 'Atividades concluídas do processo'}
+          className="atividades-tabela"
+          sorting={sorting}
+          ordenacaoManual
+          onSortingChange={atualizador => setSorting(typeof atualizador === 'function' ? atualizador(sorting) : atualizador)}
+          rowSelection={rowSelection}
+          onRowSelectionChange={atualizador => {
+            const novo = typeof atualizador === 'function' ? atualizador(rowSelection) : atualizador
+            setSelecionadas(new Set(Object.keys(novo).filter(k => novo[k])))
+          }}
+          habilitarSelecao
+          selecaoDesabilitada={operando}
+          atalhosTeclado={false}
+          dicaAtalhos={false}
+          grupoDe={situacao === 'concluidas' || !porData ? undefined : (a => grupoDe(a, hoje))}
+          renderCabecalhoGrupo={(grupo, qtd) => (
+            <>
+              <span className={grupo === 'atrasadas' ? 'atividades-alerta' : undefined}>{TITULO_GRUPO[grupo as Grupo]}</span>
+              <span className="atividades-grupo-qtd">{qtd}</span>
+            </>
+          )}
+          renderLinhaExpandida={a => expandidas.has(String(a.id)) ? detalhes(a) : null}
+        />
       ))}
+
+      <BarraLoteFlutuante
+        quantidade={selecionadas.size}
+        rotuloSingular="atividade selecionada"
+        rotuloPlural="atividades selecionadas"
+        ocupado={operando}
+        onLimpar={() => setSelecionadas(new Set())}
+      >
+        {situacao === 'abertas'
+          ? <Button size="1" disabled={operando} onClick={() => atualizar(visiveis.filter(a => selecionadas.has(String(a.id))), { status: 'concluida' })}>Concluir</Button>
+          : <Button size="1" disabled={operando} onClick={() => atualizar(visiveis.filter(a => selecionadas.has(String(a.id))), { status: 'pendente' })}>Reabrir</Button>}
+      </BarraLoteFlutuante>
 
       <AtividadeModal
         open={modalAberto}
