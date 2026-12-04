@@ -363,12 +363,9 @@ export default function PainelPublicacoes({ Captura, abas }: { Captura: Componen
 
   /** Próxima ação provável da publicação, exibida como botão visível. */
   function acaoPrincipal(p: PublicacaoOab, largura = false) {
+    if (p.status !== 'nao_tratada' || !p.caso_id) return null // reabrir e vincular ficam no menu de três pontos
     const bloqueada = ocupada || lote
     const estilo = largura ? { flex: 1 } : undefined
-    if (p.status !== 'nao_tratada') {
-      return <Button size={largura ? '3' : '1'} variant="soft" color="gray" style={estilo} disabled={bloqueada} onClick={() => mudarStatus([p.hash], 'nao_tratada')}>Reabrir</Button>
-    }
-    if (!p.caso_id) return null // vincular fica no menu de três pontos
     return <Button size={largura ? '3' : '1'} variant="soft" style={estilo} disabled={bloqueada} onClick={() => abrirAcao('atividade', p)}>Criar atividade</Button>
   }
   function menuAcoes(p: PublicacaoOab) {
@@ -430,7 +427,7 @@ export default function PainelPublicacoes({ Captura, abas }: { Captura: Componen
     if (!selos.length) return <Text size="1" color="gray">Sem sugestão confiável</Text>
     return (
       <Flex gap="1" wrap="wrap" className="oab-triagem">
-        {selos.map(s => <Badge key={s.chave} color={s.cor} variant={s.revisar ? 'outline' : 'soft'} title={s.dica}>{s.texto}{s.revisar ? ' (revisar)' : ''}</Badge>)}
+        {selos.map(s => <Badge key={s.chave} size="1" color={s.cor} variant={s.revisar ? 'outline' : 'soft'} title={s.dica}>{s.texto}{s.revisar ? ' (revisar)' : ''}</Badge>)}
       </Flex>
     )
   }
@@ -592,7 +589,6 @@ export default function PainelPublicacoes({ Captura, abas }: { Captura: Componen
       meta: { acoes: true, className: 'oab-col-acoes' } satisfies ColunaMeta,
       cell: ({ row }) => (
         <Flex gap="1" justify="end" align="center">
-          {row.original.status !== 'nao_tratada' && acaoPrincipal(row.original)}
           {menuAcoes(row.original)}
         </Flex>
       ),
