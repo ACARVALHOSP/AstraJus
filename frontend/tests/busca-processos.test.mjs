@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { FILTROS_VAZIOS, juntarPaginas, montarArgsBusca } from '../src/routes/processo/buscaProcessos.ts'
+import { FILTROS_VAZIOS, juntarPaginas, montarArgsBusca } from '../src/routes/processo/buscaProcessosDados.ts'
 
 const f = (p = {}) => ({ ...FILTROS_VAZIOS, tribunal: 'TJSP', ...p })
 
@@ -40,7 +40,7 @@ test('juntar páginas não repete número e grau', () => {
   assert.deepEqual(juntarPaginas(a, b).map(p => `${p.numeroProcesso}${p.grau}`), ['1G1', '2G1', '2G2', '3G1'])
 })
 
-import { rotuloItemTpu } from '../src/routes/processo/buscaProcessos.ts'
+import { rotuloItemTpu } from '../src/routes/processo/buscaProcessosDados.ts'
 
 test('rótulo da opção da TPU mostra o código e só os dois últimos níveis da hierarquia', () => {
   assert.equal(rotuloItemTpu({ codigo: 7, nome: 'Procedimento Comum Cível', caminho: 'PROCESSO CÍVEL > Processo de Conhecimento > Procedimento de Conhecimento' }),

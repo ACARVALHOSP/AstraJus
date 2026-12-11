@@ -35,7 +35,7 @@ Restam ~26 arquivos com `buscarJson` direto. Ordem sugerida:
 ### Experiência de uso
 - [ ] **F** PWA: manifest, ícones e service worker simples (instalável, sem app nativo)
 - [ ] **F** Celular: barra de navegação inferior com ação central (nova atividade / novo processo)
-- [x] **F** Menu da conta em lista (Meu perfil, Administração para administradores, Acesso e token, tema e cor de destaque dentro, Sair); "Meu perfil" mostra o acesso por área. "Meu perfil" edita foto (reduzida no navegador), nome de exibição e e-mail. Pendência: preferências de notificação por tipo
+- [x] **F** Menu da conta em lista (Meu perfil, Administração para administradores, Acesso e token, tema e cor de destaque dentro, Sair); "Meu perfil" mostra o acesso por área. "Meu perfil" edita foto (reduzida no navegador), nome de exibição e e-mail. Barra superior com botão de tamanho do texto (barra deslizante de 85% a 130%, guardada no navegador). Pendência: preferências de notificação por tipo
 - [ ] **F** Atalho para "ocultar valores" (olho) na Home e no Financeiro
 - [x] **F** Linha do tempo única do processo: aba "Linha do tempo" com movimentações, publicações, atividades e vínculos (processos ligados) por dia, filtro por tipo, busca e "mostrar mais antigos"; só leitura e só o que já aconteceu (futuros ficam em Atividades). Pendências: lançamentos financeiros, horas e documentos do Drive no mesmo eixo; filtros na URL; atividade sem data fica de fora
 - [ ] **F** Checklist de "Configuração inicial" na Home (Google Drive, Google Agenda, Asaas, OAB para monitorar), com dica contextual curta por tela e "Guia de uso" em cada seção de Integrações

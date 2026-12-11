@@ -10,7 +10,7 @@ import { TRIBUNAIS } from '../../api/tribunais'
 import { formatarDataSimples, formatarNumeroCNJ } from '../../utils/formatadores'
 import { TabelaDados, type ColunaMeta, type ColunaTabela } from '../../tabela'
 import CampoTpu from './CampoTpu'
-import { FILTROS_VAZIOS, juntarPaginas, montarArgsBusca, type FiltrosBusca, type ItemTpu, type ResumoProcesso } from './buscaProcessos'
+import { FILTROS_VAZIOS, juntarPaginas, montarArgsBusca, type FiltrosBusca, type ItemTpu, type ResumoProcesso } from './buscaProcessosDados'
 
 type Resposta = {
   erro?: boolean
