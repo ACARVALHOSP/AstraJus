@@ -4,7 +4,7 @@ import type { LucideIcon } from 'lucide-react'
 import {
   Scale, Users, CalendarCheck, CalendarDays, Search, Gavel, Briefcase,
   Newspaper, History, FileSearch, Receipt, KeyRound,
-  Settings, Wallet, CreditCard, ShieldCheck, Menu, X,
+  Settings, SlidersHorizontal, Wallet, CreditCard, ShieldCheck, Menu, X,
   ChevronDown, ChevronRight, House, ListChecks, Clock, Puzzle, FileText, Rocket,
 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -86,6 +86,7 @@ const GRUPOS_BASE = [
       { id: 'acesso', label: 'Acesso', icone: KeyRound },
       { id: 'modelos-prazo', label: 'Regras de prazos', icone: ListChecks },
       { id: 'administracao', label: 'Administração', icone: ShieldCheck },
+      { id: 'configuracoes-avancadas', label: 'Configurações Avançadas', icone: SlidersHorizontal },
       { id: 'modulos', label: 'Módulos', icone: Puzzle },
       { id: 'escritorio-pronto', label: 'Montar pela OAB', icone: Rocket },
     ],
@@ -174,7 +175,8 @@ function ConteudoAba({ abaAtiva }: { abaAtiva: string }) {
   }
   switch (abaAtiva) {
     case 'inicio': return <Home />
-    case 'administracao': return <Administracao />
+    case 'administracao': return <Administracao key="cadastros" modo="cadastros" />
+    case 'configuracoes-avancadas': return <Administracao key="avancado" modo="avancado" />
     case 'modelos-prazo': return <RegrasPrazo />
     case 'horas': return <HorasPagina />
     case 'documentos': return <Documentos />
@@ -186,7 +188,7 @@ function ConteudoAba({ abaAtiva }: { abaAtiva: string }) {
     case 'monitoramentos': return <PublicacoesOab />
     case 'modulos': return <Modulos />
     case 'integracoes/admin': return <Integracoes />
-    case 'integracoes': return <Integracoes />  // atalho: administradores vão para Administração › Integrações
+    case 'integracoes': return <Integracoes />  // atalho: administradores vão para Configurações Avançadas › Integrações
     case 'financeiro': return <Financeiro />
     case 'pagamentos': return <Pagamentos />
     case 'atividades': return <Atividades />

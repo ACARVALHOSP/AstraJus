@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Box, DropdownMenu, Flex, Switch, Text } from '@radix-ui/themes'
-import { KeyRound, LogIn, LogOut, Moon, ShieldCheck, Sun, User } from 'lucide-react'
+import { KeyRound, LogIn, LogOut, Moon, ShieldCheck, SlidersHorizontal, Sun, User } from 'lucide-react'
 import type { AccentColor } from './aparencia'
 import { useCliente } from './api/ClienteContext'
 import { useNavegacao } from './api/NavegacaoContext'
@@ -45,6 +45,7 @@ export default function ContaUsuario({ aparencia, setAparencia, accent, setAccen
             <>
               <DropdownMenu.Item onSelect={() => setPerfilAberto(true)}><User size={14} aria-hidden="true" />Meu perfil</DropdownMenu.Item>
               {abaPermitida('administracao') && <DropdownMenu.Item onSelect={() => irPara('administracao')}><ShieldCheck size={14} aria-hidden="true" />Administração</DropdownMenu.Item>}
+              {abaPermitida('configuracoes-avancadas') && <DropdownMenu.Item onSelect={() => irPara('configuracoes-avancadas')}><SlidersHorizontal size={14} aria-hidden="true" />Configurações Avançadas</DropdownMenu.Item>}
               <DropdownMenu.Item onSelect={() => irPara('acesso')}><KeyRound size={14} aria-hidden="true" />Acesso e token</DropdownMenu.Item>
             </>
           ) : (

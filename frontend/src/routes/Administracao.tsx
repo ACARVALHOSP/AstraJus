@@ -21,6 +21,7 @@ import {
 } from '@radix-ui/themes'
 import { useCliente } from '../api/ClienteContext'
 import { lerHash } from '../api/hash'
+import { useNavegacao } from '../api/NavegacaoContext'
 import { AREAS, usePerfil } from '../api/PerfilContext'
 import { formatarMoeda } from '../utils/formatadores'
 import { TabelaDados, type ColunaMeta, type ColunaTabela } from '../tabela'
@@ -31,6 +32,15 @@ import IntegracoesAdmin from './administracao/IntegracoesAdmin'
 import AutomacoesAdmin from './administracao/AutomacoesAdmin'
 import NormalizarNomes from './administracao/NormalizarNomes'
 import './administracao.scss'
+
+/** A mesma tela serve duas entradas do menu: "Administração" (cadastros) e "Configurações Avançadas" (sistema). */
+export type ModoAdministracao = 'cadastros' | 'avancado'
+const ABAS_DO_MODO: Record<ModoAdministracao, string[]> = {
+  cadastros: ['usuarios', 'escritorio'],
+  avancado: ['integracoes', 'automacoes', 'banco', 'historico'],
+}
+const ROTA_DO_MODO: Record<ModoAdministracao, string> = { cadastros: 'administracao', avancado: 'configuracoes-avancadas' }
+const modoDaAba = (aba: string): ModoAdministracao | null => (Object.keys(ABAS_DO_MODO) as ModoAdministracao[]).find(m => ABAS_DO_MODO[m].includes(aba)) ?? null
 
 type Usuario = {
   usuario_id: string; login: string; nome_completo: string; email: string | null
@@ -54,8 +64,9 @@ type AlvoToken = { login: string; nome: string; email: string | null; enviarEmai
 type ResultadoToken = { token: string; encerraSessao: boolean; email: { enviado: boolean; destino: string | null; motivo: string | null } | null }
 type AlvoApagar = { login: string; nome: string; vinculos: Vinculos | null; erro: string; texto: string }
 
-export default function Administracao() {
+export default function Administracao({ modo = 'cadastros' }: { modo?: ModoAdministracao }) {
   const { cliente } = useCliente()
+  const { irPara } = useNavegacao()
   const { nivel, login: eu } = usePerfil()
   const [credencial, setCredencial] = useState('')
   const [sessao, setSessao] = useState<string | null>(null)
@@ -86,8 +97,15 @@ export default function Administracao() {
   // que se apaga ao ser lido): numa carga nova a tela chega a montar duas vezes e a segunda não encontraria o pedido.
   const [abaAdmin, setAbaAdmin] = useState(() => {
     const pedida = lerHash(window.location.hash, '').parametros.aba
-    return pedida && ['usuarios', 'escritorio', 'integracoes', 'automacoes', 'banco', 'historico'].includes(pedida) ? pedida : 'usuarios'
+    return pedida && ABAS_DO_MODO[modo].includes(pedida) ? pedida : ABAS_DO_MODO[modo][0]
   })
+  // Links antigos (#/administracao?aba=integracoes, também enviado pelo servidor após conectar uma integração)
+  // apontam para uma aba que agora mora na outra tela: segue para lá.
+  useEffect(() => {
+    const pedida = lerHash(window.location.hash, '').parametros.aba
+    const destino = pedida ? modoDaAba(pedida) : null
+    if (pedida && destino && destino !== modo) irPara(ROTA_DO_MODO[destino], { aba: pedida })
+  }, [modo, irPara])
   const tentouAuto = useRef(false)
   const CATEGORIAS_LIMPEZA: [string, string][] = [
     ['publicacoes', 'Publicações capturadas'],
@@ -243,7 +261,10 @@ export default function Administracao() {
   const valorHoraInvalido = editor !== null && lerValorHora(editor.valorHora) === undefined
 
   return <section className="administracao" aria-busy={ocupado}>
-    <CabecalhoPagina titulo="Administração" descricao="Gerencie os usuários e acompanhe o banco de dados do sistema." />
+    <CabecalhoPagina
+      titulo={modo === 'avancado' ? 'Configurações Avançadas' : 'Administração'}
+      descricao={modo === 'avancado' ? 'Integrações, automações, banco de dados e históricos do sistema.' : 'Cadastre o escritório e gerencie os usuários e seus acessos.'}
+    />
     {erro && (
       <Callout.Root color="red" size="1">
         <Callout.Icon><AlertTriangle size={14} /></Callout.Icon>
@@ -268,15 +289,19 @@ export default function Administracao() {
         {!sessaoDaConexao && <Button variant="ghost" size="2" disabled={ocupado} onClick={sair}>Encerrar administração</Button>}
       </div>
       <Tabs.Root value={abaAdmin} onValueChange={setAbaAdmin}>
-        <Tabs.List aria-label="Administração">
-          <Tabs.Trigger value="usuarios">Usuários</Tabs.Trigger>
-          <Tabs.Trigger value="escritorio">Escritório</Tabs.Trigger>
-          <Tabs.Trigger value="integracoes">Integrações</Tabs.Trigger>
-          <Tabs.Trigger value="automacoes">Automações</Tabs.Trigger>
-          <Tabs.Trigger value="banco">Banco de dados</Tabs.Trigger>
-          <Tabs.Trigger value="historico">Histórico administrativo</Tabs.Trigger>
+        <Tabs.List aria-label={modo === 'avancado' ? 'Configurações Avançadas' : 'Administração'}>
+          {modo === 'cadastros' && <>
+            <Tabs.Trigger value="usuarios">Usuários</Tabs.Trigger>
+            <Tabs.Trigger value="escritorio">Escritório</Tabs.Trigger>
+          </>}
+          {modo === 'avancado' && <>
+            <Tabs.Trigger value="integracoes">Integrações</Tabs.Trigger>
+            <Tabs.Trigger value="automacoes">Automações</Tabs.Trigger>
+            <Tabs.Trigger value="banco">Banco de dados</Tabs.Trigger>
+            <Tabs.Trigger value="historico">Histórico administrativo</Tabs.Trigger>
+          </>}
         </Tabs.List>
-        <Tabs.Content value="usuarios">
+        {modo === 'cadastros' && <Tabs.Content value="usuarios">
           <dl className="administracao__resumo"><div><dt>Usuários cadastrados</dt><dd>{usuarios.length}</dd></div><div><dt>Ativos</dt><dd>{usuarios.filter(u => u.status === 'ativo').length}</dd></div><div><dt>Bloqueados ou revogados</dt><dd>{usuarios.filter(u => ['bloqueado', 'revogado'].includes(u.status)).length}</dd></div></dl>
           <section className="administracao__niveis" aria-label="Níveis de acesso">
             <Text size="2" weight="bold">Níveis de acesso</Text>
@@ -307,17 +332,17 @@ export default function Administracao() {
               />
             ) : <Text size="2" color="gray">Nenhum usuário encontrado.</Text>}
           </div>
-        </Tabs.Content>
-        <Tabs.Content value="escritorio">
+        </Tabs.Content>}
+        {modo === 'cadastros' && <Tabs.Content value="escritorio">
           <EscritorioAdmin token={sessao} usuarios={usuarios} />
-        </Tabs.Content>
-        <Tabs.Content value="integracoes">
+        </Tabs.Content>}
+        {modo === 'avancado' && <Tabs.Content value="integracoes">
           <IntegracoesAdmin token={sessao} />
-        </Tabs.Content>
-        <Tabs.Content value="automacoes">
+        </Tabs.Content>}
+        {modo === 'avancado' && <Tabs.Content value="automacoes">
           <AutomacoesAdmin token={sessao} />
-        </Tabs.Content>
-        <Tabs.Content value="banco">
+        </Tabs.Content>}
+        {modo === 'avancado' && <Tabs.Content value="banco">
           <Heading as="h2" size="4" mt="4">Banco de dados</Heading>
           <Text as="p" size="2" color="gray">Consulte o estado do SQLite e gere uma cópia consistente dos dados.</Text>
           <div className="administracao__acoes">
@@ -339,8 +364,8 @@ export default function Administracao() {
           </div>
           {banco ? <dl className="administracao__resumo"><div><dt>Banco</dt><dd>{banco.tipo}</dd></div><div><dt>Tamanho</dt><dd>{(banco.tamanho_bytes / 1024 / 1024).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} MB</dd></div><div><dt>Tabelas</dt><dd>{banco.tabelas}</dd></div></dl>
             : <Text as="p" size="2" color="gray" role="status">{falhaCarga('banco', '')}</Text>}
-        </Tabs.Content>
-        <Tabs.Content value="historico">
+        </Tabs.Content>}
+        {modo === 'avancado' && <Tabs.Content value="historico">
           <Heading as="h2" size="4" mt="4">Histórico administrativo</Heading>
           <Text as="p" size="2" color="gray">Até 100 alterações de cadastro, com data e responsável.</Text>
           <Button size="2" disabled={ocupado} onClick={() => void executar(() => carregarHistorico(sessao))}>Atualizar histórico</Button>
@@ -349,9 +374,9 @@ export default function Administracao() {
               ? <TabelaHistoricoAdmin historico={historico} nomeDe={nomeDe} />
               : <Text size="2" color="gray">{falhaCarga('historico', 'Nenhuma alteração registrada.')}</Text>}
           </div>
-        </Tabs.Content>
+        </Tabs.Content>}
       </Tabs.Root>
-      <section aria-label="Histórico de acessos">
+      {modo === 'avancado' && <section aria-label="Histórico de acessos">
         <Heading as="h2" size="4" mt="5">Histórico de acessos</Heading>
         <Text as="p" size="2" color="gray">Últimos 100 registros de atividade autenticada. Até um registro por usuário por minuto, com retenção de 180 dias.</Text>
         <Button size="2" disabled={ocupado} onClick={() => void executar(() => carregarAcessos(sessao))}>Atualizar acessos</Button>
@@ -360,7 +385,7 @@ export default function Administracao() {
             ? <TabelaAcessosAdmin acessos={acessos} nomeDe={nomeDe} />
             : <Text size="2" color="gray">{falhaCarga('acessos', 'Nenhum acesso registrado.')}</Text>}
         </div>
-      </section>
+      </section>}
     </>}
 
     <Dialog.Root open={editor !== null} onOpenChange={(open) => { if (!open && !ocupado) { setEditor(null); setErro('') } }}>

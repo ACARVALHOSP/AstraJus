@@ -158,7 +158,8 @@ Duas visões:
 ### Administração, acesso e permissões
 
 - **Usuários** com nível de acesso (administrador, operador, consulta) e status (ativo, pendente, bloqueado, revogado), criados pelo administrador, por linha de comando ou por autocadastro com e-mail.
-- **Dados do escritório** (aba Escritório): nome, CNPJ/CPF, contato, endereço com busca de CEP, advogado responsável e logo. Só administradores alteram.
+- **Telas:** *Administração* (abas Usuários e Escritório) e *Configurações Avançadas* (Integrações, Automações, Banco de dados, Histórico administrativo e Histórico de acessos), ambas só para administradores e no menu Configurações.
+- **Dados do escritório** (aba Escritório da Administração): nome, CNPJ/CPF, contato, endereço com busca de CEP, advogado responsável e logo. Só administradores alteram.
 - **Permissões por área** por pessoa: Processos, Atividades, Publicações recebidas, Contatos, Pesquisa, Lançamentos, Pagamentos e Integrações, cada uma como "ver e alterar", "somente ver" ou "sem acesso". O servidor recusa o acesso de verdade, e o menu esconde o que a pessoa não pode usar.
 - Histórico de alterações de usuários e registro de acessos (sem IP e sem conteúdo consultado).
 - **Montar pela OAB** (Configurações, ou o aviso no Início quando não há processos): ativa o monitoramento diário da OAB, captura o DJEN mês a mês (3, 6 ou 12 meses), separa os processos ainda não cadastrados e os cria em lote; o cliente vira a parte representada ou fica "Pendente".

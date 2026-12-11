@@ -711,7 +711,7 @@ export default function PainelPublicacoes({ Captura, abas }: { Captura: Componen
       {infoTriagem?.modo === 'sem_chave' && (
         <Callout.Root color="amber" size="1" role="status">
           <Callout.Icon><Info size={14} /></Callout.Icon>
-          <Callout.Text>Triagem por IA ligada, mas <strong>sem chave ativa</strong>. Em Administração › Integrações › OpenRouter, salve a chave, teste e clique em Ativar.</Callout.Text>
+          <Callout.Text>Triagem por IA ligada, mas <strong>sem chave ativa</strong>. Em Configurações Avançadas › Integrações › OpenRouter, salve a chave, teste e clique em Ativar.</Callout.Text>
         </Callout.Root>
       )}
       {infoTriagem?.modo === 'openrouter' && (

@@ -7,7 +7,7 @@ arquivos: [usuarios_admin.py, escritorio.py, deploy_token_admin.py, frontend/src
 **Onde está:**
 - [usuarios_admin.py](../usuarios_admin.py) — perfis estruturados, `permissoes_efetivas`, `exigencia_rota`/`liberar_rota`, token admin.
 - [deploy_token_admin.py](../deploy_token_admin.py) — finaliza a migração da credencial no host do deploy.
-- Telas: `Acesso.tsx`, `Administracao.tsx` (`administracao/perfis.ts`), `PerfilDialogo`, `ContaUsuario`.
+- Telas: `Acesso.tsx`, `Administracao.tsx` (`administracao/perfis.ts`; prop `modo`: `cadastros` = Administração com Usuários/Escritório, `avancado` = Configurações Avançadas com Integrações/Automações/Banco/Históricos; links `#/administracao?aba=<aba avançada>` redirecionam), `PerfilDialogo`, `ContaUsuario`.
 - [escritorio.py](../escritorio.py) — perfil do escritório (uma linha, id=1) e logo (tabela à parte, BLOB). Rotas `/admin/escritorio/...` em `usuarios_admin.tratar` (só administrador); tela `administracao/EscritorioAdmin.tsx`.
 
 **Regras:**
