@@ -25,6 +25,15 @@
   &.tabela-fluida .oab-col-situacao { inline-size: 13.5rem; }
   &.tabela-fluida:not(.pubcaso-tabela) .oab-col-acoes { inline-size: 2.75rem; }
   &.tabela-fluida.pubcaso-tabela .oab-col-acoes { inline-size: 5rem; }
+
+  // Desktop: todo texto das células no tamanho do campo Partes e cada linha com no máximo 1 linha (texto completo no title).
+  &.tabela-fluida td {
+    :is(.oab-data, .oab-secundario, .oab-numero, .oab-polo-rotulo, .oab-vinculo, .oab-sem-vinculo, .rt-Text, .rt-Badge) { font-size: inherit; line-height: inherit; }
+    :is(.oab-data, .oab-secundario, .oab-numero) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    :is(.oab-polo-linha, .oab-vinculo) { -webkit-line-clamp: 1; line-clamp: 1; }
+    .oab-triagem .rt-Badge { display: block; max-inline-size: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .oab-triagem { flex-direction: column; align-items: flex-start; flex-wrap: nowrap; max-inline-size: 100%; }
+  }
 }
 .oab-linha-selecionada > td { background: var(--accent-a2); }
 .oab-data { font-weight: 600; font-variant-numeric: tabular-nums; }

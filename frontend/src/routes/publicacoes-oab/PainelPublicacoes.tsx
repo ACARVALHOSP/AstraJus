@@ -427,7 +427,7 @@ export default function PainelPublicacoes({ Captura, abas }: { Captura: Componen
     if (!selos.length) return <Text size="1" color="gray">Sem sugestão confiável</Text>
     return (
       <Flex gap="1" wrap="wrap" className="oab-triagem">
-        {selos.map(s => <Badge key={s.chave} size="1" color={s.cor} variant={s.revisar ? 'outline' : 'soft'} title={s.dica}>{s.texto}{s.revisar ? ' (revisar)' : ''}</Badge>)}
+        {selos.map(s => <Badge key={s.chave} size="1" color={s.cor} variant={s.revisar ? 'outline' : 'soft'} title={`${s.texto}${s.revisar ? ' (revisar)' : ''} — ${s.dica}`}>{s.texto}{s.revisar ? ' (revisar)' : ''}</Badge>)}
       </Flex>
     )
   }
@@ -547,7 +547,7 @@ export default function PainelPublicacoes({ Captura, abas }: { Captura: Componen
       cell: ({ row }) => (
         <>
           <div className="oab-numero">{formatarNumeroCNJ(numeroPublicacao(row.original)) || 'Não informado'}</div>
-          <div className="oab-secundario">{orgaoPublicacao(row.original)}</div>
+          <div className="oab-secundario" title={orgaoPublicacao(row.original)}>{orgaoPublicacao(row.original)}</div>
         </>
       ),
     },
