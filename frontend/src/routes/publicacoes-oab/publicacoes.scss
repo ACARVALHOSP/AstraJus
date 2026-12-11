@@ -15,25 +15,30 @@
   padding: 0.5rem 0.75rem; border-radius: var(--radius-3);
   background: var(--accent-a3); border: 1px solid var(--accent-a6);
 }
-.oab-tabela {
-  // Larguras do conteúdo (o padding das células é somado). O seletor duplo vence as regras de
-  // largura do modo compacto em tabelas.scss, que têm três classes.
-  &.tabela-fluida .oab-col-data { inline-size: 5.5rem; }
-  &.tabela-fluida .oab-col-processo { inline-size: 12rem; }
-  &.tabela-fluida :is(th, td).tabela-controle, &.tabela-fluida :is(th, td).oab-col-seta { inline-size: 1.5rem; padding-inline: 0; text-align: center; }
-  &.tabela-fluida .oab-col-triagem { inline-size: 8rem; }
-  &.tabela-fluida .oab-col-situacao { inline-size: 13.5rem; }
-  &.tabela-fluida:not(.pubcaso-tabela) .oab-col-acoes { inline-size: 2.75rem; }
-  &.tabela-fluida.pubcaso-tabela .oab-col-acoes { inline-size: 5rem; }
+// Desktop (TabelaDados põe .oab-tabela no wrapper .td-wrap): layout fixo para as larguras valerem e o texto
+// cortar com reticências; todo texto no tamanho de Partes e cada campo em 1 linha (texto completo no title).
+@media (min-width: 768px) {
+  .oab-tabela .td-tabela {
+    table-layout: fixed;
+    // Larguras em múltiplos da fonte das células, para acompanhar o "Tamanho do texto" (--scaling); o padding
+    // de 12px por lado é somado e Partes fica com o restante. Data e número CNJ cabem inteiros.
+    .oab-col-data { inline-size: calc(var(--font-size-2) * 11.5); }
+    .oab-col-processo { inline-size: calc(var(--font-size-2) * 17); }
+    .oab-col-triagem { inline-size: calc(var(--font-size-2) * 10); }
+    .oab-col-situacao { inline-size: calc(var(--font-size-2) * 13); }
+    .oab-col-acoes { inline-size: 2.75rem; }
 
-  // Desktop: todo texto das células no tamanho do campo Partes e cada linha com no máximo 1 linha (texto completo no title).
-  &.tabela-fluida td {
-    :is(.oab-data, .oab-secundario, .oab-numero, .oab-polo-rotulo, .oab-vinculo, .oab-sem-vinculo, .rt-Text, .rt-Badge) { font-size: inherit; line-height: inherit; }
-    :is(.oab-data, .oab-secundario, .oab-numero) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    :is(.oab-polo-linha, .oab-vinculo) { -webkit-line-clamp: 1; line-clamp: 1; }
-    .oab-triagem .rt-Badge { display: block; max-inline-size: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .oab-triagem { flex-direction: column; align-items: flex-start; flex-wrap: nowrap; max-inline-size: 100%; }
+    td {
+      // cada campo já tem seu limite de 1 linha; o limite de 3 linhas da célula cortaria o 4º selo da Triagem
+      .td-celula-limitada { display: block; overflow: visible; -webkit-line-clamp: none; line-clamp: none; }
+      :is(.oab-data, .oab-secundario, .oab-numero, .oab-polo-rotulo, .oab-vinculo, .oab-sem-vinculo, .rt-Text, .rt-Badge) { font-size: inherit; line-height: inherit; }
+      :is(.oab-data, .oab-secundario, .oab-numero) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      :is(.oab-polo-linha, .oab-vinculo) { -webkit-line-clamp: 1; line-clamp: 1; }
+      .oab-triagem { flex-direction: column; align-items: flex-start; flex-wrap: nowrap; max-inline-size: 100%; }
+      .oab-triagem .rt-Badge { display: block; max-inline-size: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    }
   }
+  .oab-tabela.pubcaso-tabela .td-tabela .oab-col-acoes { inline-size: 5rem; }
 }
 .oab-linha-selecionada > td { background: var(--accent-a2); }
 .oab-data { font-weight: 600; font-variant-numeric: tabular-nums; }
