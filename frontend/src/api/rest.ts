@@ -10,7 +10,8 @@ export type Credencial = { token: string }
 
 export type OpcoesRequisicao = {
   metodo?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
-  /** Objeto enviado como JSON. Sem corpo, nenhum Content-Type é enviado. */
+  /** Objeto enviado como JSON; um Blob (ex.: imagem) vai como está, com o tipo do próprio Blob.
+   *  Sem corpo, nenhum Content-Type é enviado. */
   corpo?: unknown
   cabecalhos?: Record<string, string>
   /** 'no-store' para telas que não podem mostrar dado velho (ex.: administração). */
@@ -33,14 +34,15 @@ async function pedir(url: string, init: RequestInit): Promise<Response> {
 export async function requisitar(credencial: Credencial | null, url: string, opcoes: OpcoesRequisicao = {}): Promise<Response> {
   if (!credencial) throw new ErroMCP(401, 'Conecte-se primeiro.')
   const { metodo = 'GET', corpo, cabecalhos, cache, signal } = opcoes
+  const binario = corpo instanceof Blob
   const resposta = await pedir(url, {
     method: metodo,
     headers: {
       Authorization: `Bearer ${credencial.token}`,
-      ...(corpo === undefined ? {} : { 'Content-Type': 'application/json' }),
+      ...(corpo === undefined || binario ? {} : { 'Content-Type': 'application/json' }),
       ...cabecalhos,
     },
-    ...(corpo === undefined ? {} : { body: JSON.stringify(corpo) }),
+    ...(corpo === undefined ? {} : { body: binario ? corpo : JSON.stringify(corpo) }),
     ...(cache ? { cache } : {}),
     signal,
   })

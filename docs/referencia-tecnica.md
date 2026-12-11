@@ -162,6 +162,11 @@ O frontend Radix (`/radix/`) é servido diretamente pelo Caddy a partir de `/srv
 | POST | `/admin/banco/integridade` | Verificação de integridade |
 | POST | `/admin/banco/limpar` | Limpeza de dados antigos |
 | POST | `/admin/banco/backup` | Gera backup do banco |
+| GET | `/admin/escritorio/api` | Perfil do escritório (campos vazios se nunca salvo) e se há logo |
+| PUT | `/admin/escritorio/api` | Salva o perfil: valida CPF/CNPJ, e-mail, telefone, CEP, UF e advogado ativo; documento, telefone e CEP ficam só com dígitos |
+| GET | `/admin/escritorio/logo` | Imagem da logo (404 se não houver) |
+| PUT | `/admin/escritorio/logo` | Corpo = imagem crua PNG ou JPG de até 1 MB; o tipo vem do conteúdo (413 se passar do limite) |
+| DELETE | `/admin/escritorio/logo` | Remove a logo |
 | GET | `/admin/integracoes` | Página de integrações |
 | GET | `/admin/integracoes/api` | Estado das credenciais |
 | POST | `/admin/integracoes/candidato` | Cadastra credencial candidata |

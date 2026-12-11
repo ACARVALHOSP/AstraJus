@@ -8,7 +8,7 @@ resumo: Telas React/Radix e módulos opcionais do frontend.
 Telas em `frontend/src/routes` (arquivo · nº de linhas · subpasta de componentes).
 
 - [Acesso.tsx](../frontend/src/routes/Acesso.tsx) (91)
-- [Administracao.tsx](../frontend/src/routes/Administracao.tsx) (829) · [administracao/](../frontend/src/routes/administracao)
+- [Administracao.tsx](../frontend/src/routes/Administracao.tsx) (834) · [administracao/](../frontend/src/routes/administracao)
 - [Agenda.tsx](../frontend/src/routes/Agenda.tsx) (320)
 - [Atividades.tsx](../frontend/src/routes/Atividades.tsx) (658) · [atividades/](../frontend/src/routes/atividades)
 - [Casos.tsx](../frontend/src/routes/Casos.tsx) (193) · [casos/](../frontend/src/routes/casos)
