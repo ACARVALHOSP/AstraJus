@@ -22,6 +22,7 @@ import {
 import AtividadeModal from './AtividadeModal'
 import { consultaAtividades } from './consultasCaso'
 import AgendaAtividade, { type VinculoAgenda } from './AgendaAtividade'
+import BlocoMemoriaPrazo from '../atividades/BlocoMemoriaPrazo'
 import '../atividades/atividades.scss'
 
 export type Atividade = {
@@ -185,10 +186,7 @@ export default function AtividadesCaso({ casoId, atividadeInicialId, onAlterado 
   function detalhes(a: Atividade) {
     return (
       <div className="atividades-detalhes">
-        <div>
-          <Text as="p" size="1" weight="bold" color="gray" className="atividades-rotulo">Observações</Text>
-          <Text as="p" size="2">{a.observacoes || 'Sem observações.'}</Text>
-        </div>
+        <BlocoMemoriaPrazo observacoes={a.observacoes} />
         {(a.agenda || agendaDisponivel) && (
           <AgendaAtividade casoId={casoId} atividadeId={a.id} titulo={a.titulo} data={a.data} hora={a.hora} meetUrl={a.meet_url}
             agenda={a.agenda} agendaInstitucionalAnterior={a.agenda_institucional_anterior}

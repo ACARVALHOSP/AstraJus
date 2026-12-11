@@ -117,6 +117,39 @@ def ler_memoria(observacoes) -> dict | None:
     return None
 
 
+_SEMANA = ("seg.", "ter.", "qua.", "qui.", "sex.", "sáb.", "dom.")
+
+
+def _data_br(iso, semana=False) -> str:
+    try:
+        d = date.fromisoformat(str(iso)[:10])
+    except ValueError:
+        return ""
+    return f"{_SEMANA[d.weekday()]}, {d:%d/%m/%Y}" if semana else f"{d:%d/%m/%Y}"
+
+
+def resumo_memoria(observacoes) -> list[str]:
+    """Linhas legíveis da memória de cálculo (descrição do evento no Google). Espelha
+    frontend/src/routes/casos/memoriaPrazo.ts::resumoMemoria; sem memória, lista vazia."""
+    m = ler_memoria(observacoes)
+    if not m:
+        return []
+    c = m.get("calendario") if isinstance(m.get("calendario"), dict) else None
+    dias = m.get("quantidade_dias")
+    linhas = [
+        f"Prazo revisado · vence {_data_br(m['data_final'], True)}"
+        if m.get("situacao_prazo") == "revisado" and m.get("data_final") else "Pendente de revisão · sem vencimento confirmado",
+        " · ".join(filter(None, [dias and f"{dias} dias {'corridos' if m.get('contagem') == 'corridos' else 'úteis'}",
+                                 "em dobro" if m.get("em_dobro") else "contagem simples"])),
+        " · ".join(filter(None, [m.get("data_base") and f"Disponibilizado em {_data_br(m['data_base'])}",
+                                 m.get("termo_inicial") and f"início em {_data_br(m['termo_inicial'])}"])),
+        (f"Calendário {'/'.join(filter(None, [str(c.get('tribunal') or '').upper(), c.get('municipio')]))}"
+         + ("; suspensões ainda não verificadas" if c.get("completo") is False else "")) if c else "",
+        f"Documento: {m['link']}" if m.get("link") else "",
+    ]
+    return [linha for linha in linhas if linha]
+
+
 def _br(iso) -> str:
     return f"{iso[8:10]}/{iso[5:7]}/{iso[:4]}" if iso else ""
 

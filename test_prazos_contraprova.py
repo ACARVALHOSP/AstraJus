@@ -110,6 +110,24 @@ class VeredictoTest(unittest.TestCase):
         self.assertEqual(correr(pc.verificar(_atividade(certa), _feriados))["ressalvas"], [])
 
 
+class ResumoMemoriaTest(unittest.TestCase):
+    def test_linhas_legiveis_sem_json(self):
+        obs = _atividade("2026-12-17", _memoria(data_base="2026-12-09", termo_inicial="2026-12-11", quantidade_dias=5,
+                                                 data_final="2026-12-17", link="https://eproc/doc",
+                                                 calendario={"municipio": "Guarulhos", "tribunal": "tjsp", "completo": False}))["observacoes"]
+        self.assertEqual(pc.resumo_memoria(obs), [
+            "Prazo revisado · vence qui., 17/12/2026", "5 dias úteis · contagem simples",
+            "Disponibilizado em 09/12/2026 · início em 11/12/2026",
+            "Calendário TJSP/Guarulhos; suspensões ainda não verificadas", "Documento: https://eproc/doc",
+        ])
+
+    def test_pendente_e_sem_memoria(self):
+        obs = _atividade(None, _memoria(situacao_prazo="pendente_revisao", data_final=None))["observacoes"]
+        self.assertEqual(pc.resumo_memoria(obs)[0], "Pendente de revisão · sem vencimento confirmado")
+        self.assertEqual(pc.resumo_memoria("Nota livre"), [])
+        self.assertEqual(pc.resumo_memoria(None), [])
+
+
 class RotaTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

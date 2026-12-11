@@ -30,10 +30,10 @@ Módulos Python da raiz: 1ª linha da docstring · nº de linhas.
 - [nomes.py](../nomes.py) (170) — Normalização de nomes (clientes e títulos de processo) e saneamento em lote com desfazer. · teste: [test_nomes.py](../test_nomes.py)
 - [notificacoes.py](../notificacoes.py) (408) — Outbox e feed individual. Eventos guardam referências, nunca inteiro teor ou tokens. · teste: [test_notificacoes.py](../test_notificacoes.py)
 - [polos.py](../polos.py) (99) — Quem é "nosso cliente" numa parte de processo ou publicação, e em que polo ele está. · teste: [test_polos.py](../test_polos.py)
-- [prazos_contraprova.py](../prazos_contraprova.py) (194) — Contraprova de prazo: recalcula, por uma segunda implementação, o prazo que a tela de prazos lançou. · teste: [test_prazos_contraprova.py](../test_prazos_contraprova.py)
+- [prazos_contraprova.py](../prazos_contraprova.py) (227) — Contraprova de prazo: recalcula, por uma segunda implementação, o prazo que a tela de prazos lançou. · teste: [test_prazos_contraprova.py](../test_prazos_contraprova.py)
 - [regras_prazo.py](../regras_prazo.py) (846) — Regras de sugestão de prazos por assunto, classe, tipo de publicação e palavras-chave. · teste: [test_regras_prazo.py](../test_regras_prazo.py)
 - [regras_responsavel.py](../regras_responsavel.py) (221) — Regras de distribuição de responsável: quem deve cuidar de um processo, segundo regras que o administrador escreve. · teste: [test_regras_responsavel.py](../test_regras_responsavel.py)
-- [server.py](../server.py) (8952) — Servidor MCP "cnj-processual": consulta processual judicial brasileira via APIs públicas do CNJ.
+- [server.py](../server.py) (8954) — Servidor MCP "cnj-processual": consulta processual judicial brasileira via APIs públicas do CNJ.
 - [tpu.py](../tpu.py) (84) — Tabelas Processuais Unificadas (TPU) do CNJ: classes, assuntos e movimentos, consultadas offline. · teste: [test_tpu.py](../test_tpu.py)
 - [triagem.py](../triagem.py) (373) — Triagem de publicações com um modelo de decisão (Jev, da TypeSafe AI). · teste: [test_triagem.py](../test_triagem.py)
 - [usuarios_admin.py](../usuarios_admin.py) (819) — Perfis estruturados e administração de usuários, compatíveis com dados legados. · teste: [test_usuarios_admin.py](../test_usuarios_admin.py)
