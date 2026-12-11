@@ -26,6 +26,7 @@ import { formatarMoeda } from '../utils/formatadores'
 import { TabelaDados, type ColunaMeta, type ColunaTabela } from '../tabela'
 import { NIVEIS, PERFIS, aplicarPerfil, grauPadrao, perfilDe, type Grau } from './administracao/perfis'
 import { descreverCampos, haQuanto, lerValorHora, listarEmFrase, resumoVinculos, rotuloAcao, type Vinculos } from './administracao/formatos'
+import EscritorioAdmin from './administracao/EscritorioAdmin'
 import IntegracoesAdmin from './administracao/IntegracoesAdmin'
 import AutomacoesAdmin from './administracao/AutomacoesAdmin'
 import NormalizarNomes from './administracao/NormalizarNomes'
@@ -85,7 +86,7 @@ export default function Administracao() {
   // que se apaga ao ser lido): numa carga nova a tela chega a montar duas vezes e a segunda não encontraria o pedido.
   const [abaAdmin, setAbaAdmin] = useState(() => {
     const pedida = lerHash(window.location.hash, '').parametros.aba
-    return pedida && ['usuarios', 'integracoes', 'automacoes', 'banco', 'historico'].includes(pedida) ? pedida : 'usuarios'
+    return pedida && ['usuarios', 'escritorio', 'integracoes', 'automacoes', 'banco', 'historico'].includes(pedida) ? pedida : 'usuarios'
   })
   const tentouAuto = useRef(false)
   const CATEGORIAS_LIMPEZA: [string, string][] = [
@@ -269,6 +270,7 @@ export default function Administracao() {
       <Tabs.Root value={abaAdmin} onValueChange={setAbaAdmin}>
         <Tabs.List aria-label="Administração">
           <Tabs.Trigger value="usuarios">Usuários</Tabs.Trigger>
+          <Tabs.Trigger value="escritorio">Escritório</Tabs.Trigger>
           <Tabs.Trigger value="integracoes">Integrações</Tabs.Trigger>
           <Tabs.Trigger value="automacoes">Automações</Tabs.Trigger>
           <Tabs.Trigger value="banco">Banco de dados</Tabs.Trigger>
@@ -305,6 +307,9 @@ export default function Administracao() {
               />
             ) : <Text size="2" color="gray">Nenhum usuário encontrado.</Text>}
           </div>
+        </Tabs.Content>
+        <Tabs.Content value="escritorio">
+          <EscritorioAdmin token={sessao} usuarios={usuarios} />
         </Tabs.Content>
         <Tabs.Content value="integracoes">
           <IntegracoesAdmin token={sessao} />

@@ -3,6 +3,7 @@ import asyncio
 import autocadastro
 import automacoes
 import emails_html
+import escritorio
 import hmac
 import json
 import monitoramento_runtime
@@ -736,6 +737,31 @@ async def tratar(app, scope, receive, send, s):
                 raise ValueError('Antes de ligar, rode a simulação para ver quais rascunhos seriam criados.')
             estado = repo_auto.definir(chave, ator, ativo=pedido.get('ativo'), parametros=pedido.get('parametros'))
             await s._json(send, 200, {'chave': chave, **estado})
+        elif path == '/admin/escritorio/api' and method == 'GET':
+            await s._json(send, 200, {'escritorio': escritorio.obter(app.registro.caminho)})
+        elif path == '/admin/escritorio/api' and method == 'PUT':
+            raw = await s._ler_corpo(receive)
+            if raw is None:
+                await s._json(send, 413, {'mensagem': 'Corpo da requisição grande demais.'})
+                return
+            perfil_novo = escritorio.salvar(app.registro.caminho, json.loads(raw), ator, set(app.registro.ativos()))
+            await s._json(send, 200, {'escritorio': perfil_novo})
+        elif path == '/admin/escritorio/logo' and method == 'GET':
+            logo = escritorio.obter_logo(app.registro.caminho)
+            if logo is None:
+                await s._json(send, 404, {'mensagem': 'O escritório ainda não tem logo.'})
+                return
+            await s._responder(send, 200, logo[1], tipo=logo[0],
+                               cabecalhos_extra=[(b'x-content-type-options', b'nosniff')])
+        elif path == '/admin/escritorio/logo' and method == 'PUT':
+            # O corpo é a imagem crua (PNG ou JPG); o tipo vem do conteúdo, não do cabeçalho.
+            imagem = await s._ler_corpo(receive, limite=escritorio.LOGO_MAX_BYTES + 1)
+            if imagem is None:
+                await s._json(send, 413, {'mensagem': 'A logo passa de 1 MB. Escolha uma imagem menor.'})
+                return
+            await s._json(send, 200, {'escritorio': escritorio.salvar_logo(app.registro.caminho, imagem, ator)})
+        elif path == '/admin/escritorio/logo' and method == 'DELETE':
+            await s._json(send, 200, {'escritorio': escritorio.remover_logo(app.registro.caminho, ator)})
         elif path.startswith('/admin/usuarios/api/') and path.endswith('/vinculos') and method == 'GET':
             alvo = unquote(path[len('/admin/usuarios/api/'):-len('/vinculos')])
             await s._json(send, 200, {'usuario': alvo, 'vinculos': vinculos(app.registro, alvo)})

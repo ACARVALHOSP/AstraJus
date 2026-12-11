@@ -1,5 +1,6 @@
 .administracao {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);  // a coluna não cresce além da tela por causa de um conteúdo largo (tabelas rolam dentro do próprio quadro)
   gap: 2rem;
   &__acesso, &__formulario { display: grid; gap: 1rem; }
   &__acesso .form-campo { justify-self: stretch; }
@@ -51,3 +52,26 @@
   &:focus-visible { outline: 2px solid var(--focus-8); outline-offset: 1px; }
 }
 @media (max-width: 760px) { .administracao__integracoes { grid-template-columns: 1fr; } }
+
+// Aba "Escritório": cartão de identidade (logo + nome + salvar) e o formulário em seções.
+.escritorio {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);  // sem isto a grade cresce pelo texto mais longo e estoura a tela no celular
+  gap: var(--space-4);
+  margin-block-start: var(--space-4);
+  &__cartao {
+    display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4);
+    padding: var(--space-4); background: var(--accent-a2); border: 1px solid var(--accent-a5); border-radius: var(--radius-3);
+  }
+  &__logo {
+    inline-size: 5.5rem; block-size: 5.5rem; flex: none; border-radius: var(--radius-3); object-fit: contain; background: var(--color-panel-solid);
+    &--iniciais { display: grid; place-items: center; background: var(--accent-9); color: var(--accent-contrast); font-size: var(--font-size-6); font-weight: 700; }
+  }
+  &__identidade { display: grid; gap: var(--space-1); flex: 1; min-inline-size: 14rem; justify-items: start; }
+  &__salvar { margin-inline-start: auto; }
+  &__secoes { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: var(--space-4); align-items: start; }
+  &__secao {
+    display: grid; gap: var(--space-3); padding: var(--space-4);
+    background: var(--color-panel-solid); border: 1px solid var(--gray-a4); border-radius: var(--radius-3);
+  }
+}
