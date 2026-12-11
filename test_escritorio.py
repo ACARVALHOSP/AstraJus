@@ -49,6 +49,22 @@ class EscritorioTest(unittest.TestCase):
         self.assertEqual(p["atualizado_por"], "usuario:ana")
         self.assertEqual(escritorio.obter(self.path)["nome"], "Guedes Advogados")
 
+    def test_cor_principal(self):
+        self.assertEqual(escritorio.cor_principal(self.path), "")
+        self.assertEqual(escritorio.salvar(self.path, {**VALIDO, "cor_principal": "#1A7F5C"}, "usuario:ana")["cor_principal"], "#1a7f5c")
+        self.assertEqual(escritorio.cor_principal(self.path), "#1a7f5c")
+        self.assertEqual(escritorio.salvar(self.path, {**VALIDO, "cor_principal": "Teal"}, "usuario:ana")["cor_principal"], "teal")
+        self.assertEqual(escritorio.salvar(self.path, VALIDO, "usuario:ana")["cor_principal"], "")
+
+    def test_banco_criado_antes_do_campo_ganha_a_coluna(self):
+        import sqlite3
+        with sqlite3.connect(self.path) as c:
+            c.execute("CREATE TABLE escritorio_perfil (id INTEGER PRIMARY KEY CHECK (id = 1), nome TEXT NOT NULL DEFAULT '', "
+                      "atualizado_em TEXT NOT NULL, atualizado_por TEXT NOT NULL)")
+            c.execute("INSERT INTO escritorio_perfil (id, nome, atualizado_em, atualizado_por) VALUES (1, 'Antigo', 'x', 'y')")
+        p = escritorio.obter(self.path)
+        self.assertEqual((p["nome"], p["cor_principal"]), ("Antigo", ""))
+
     def test_regravar_atualiza_a_mesma_linha(self):
         escritorio.salvar(self.path, VALIDO, "usuario:ana", {"ana"})
         escritorio.salvar(self.path, {**VALIDO, "nome": "Outro Nome"}, "usuario:ana", {"ana"})
@@ -60,6 +76,9 @@ class EscritorioTest(unittest.TestCase):
         invalidos = [
             {**VALIDO, "nome": "  "},
             {**VALIDO, "nome": "x" * 121},
+            {**VALIDO, "cor_principal": "azul"},
+            {**VALIDO, "cor_principal": "#12345"},
+            {**VALIDO, "cor_principal": "#gg0000"},
             {**VALIDO, "documento": "11.222.333/0001-82"},  # dígito verificador errado
             {**VALIDO, "documento": "123"},
             {**VALIDO, "telefone": "12345"},

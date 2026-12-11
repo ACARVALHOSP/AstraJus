@@ -43,7 +43,7 @@ O frontend Radix (`/radix/`) é servido diretamente pelo Caddy a partir de `/srv
 
 | Método | Rota | Descrição |
 |---|---|---|
-| GET, PATCH | `/responsaveis/me` | Perfil da pessoa conectada; PATCH altera só `nome_completo`, `email` e `foto` (data URL JPEG/PNG/WebP de até ~150 mil caracteres; `""` remove). Vale também para o nível Consulta |
+| GET, PATCH | `/responsaveis/me` | Perfil da pessoa conectada; PATCH altera só `nome_completo`, `email` e `foto` (data URL JPEG/PNG/WebP de até ~150 mil caracteres; `""` remove). Vale também para o nível Consulta. A resposta inclui `cor_escritorio` (cor principal do escritório: vazio, nome da lista ou `#rrggbb`) |
 | GET | `/responsaveis` | Lista de responsáveis do escritório |
 
 **Contatos (clientes)**

@@ -11,12 +11,12 @@ const NIVEIS: Record<string, string> = { administrador: 'Administrador', operado
 
 type Props = {
   aparencia: 'light' | 'dark'; setAparencia: (a: 'light' | 'dark') => void
-  accent: AccentColor; setAccent: (a: AccentColor) => void
+  accent: AccentColor | null; setAccent: (a: AccentColor | null) => void; corEscritorio: string
 }
 
 /** Menu da conta: perfil, administração, acesso, aparência (tema e cor) e sair.
  *  Sem conexão, continua disponível para trocar a aparência e ir para a tela de Acesso. */
-export default function ContaUsuario({ aparencia, setAparencia, accent, setAccent }: Props) {
+export default function ContaUsuario({ aparencia, setAparencia, accent, setAccent, corEscritorio }: Props) {
   const { cliente, esquecer } = useCliente()
   const { irPara } = useNavegacao()
   const { nome, nivel, foto, abaPermitida } = usePerfil()
@@ -68,7 +68,7 @@ export default function ContaUsuario({ aparencia, setAparencia, accent, setAccen
           )}
         </DropdownMenu.Content>
       </DropdownMenu.Root>
-      {perfilAberto && <PerfilDialogo accent={accent} setAccent={setAccent} onClose={() => setPerfilAberto(false)} />}
+      {perfilAberto && <PerfilDialogo accent={accent} setAccent={setAccent} corEscritorio={corEscritorio} onClose={() => setPerfilAberto(false)} />}
     </>
   )
 }

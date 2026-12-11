@@ -21,7 +21,7 @@ import LimiteDeErro from './LimiteDeErro'
 import BuscaGlobal from './BuscaGlobal'
 import AnotarRapido from './AnotarRapido'
 import ContaUsuario from './ContaUsuario'
-import type { AccentColor } from './aparencia'
+import { corDoEscritorio, corEfetiva, ehAccent, escalaDaMarca, type AccentColor } from './aparencia'
 import CentralNotificacoes from './CentralNotificacoes'
 import { NavegacaoProvider, useNavegacao } from './api/NavegacaoContext'
 import Acesso from './routes/Acesso'
@@ -48,6 +48,8 @@ const EscritorioPronto = lazy(() => import('./routes/EscritorioPronto'))
 import './app-radix.css'
 
 const CHAVE_ACCENT = 'astrajus-accent'
+const CHAVE_ACCENT_ESCOLHIDO = 'astrajus-accent-escolhido'  // só existe se a pessoa escolheu a cor (e não é o padrão)
+const CHAVE_COR_ESCRITORIO = 'astrajus-cor-escritorio'  // última cor do escritório, para não piscar o índigo ao abrir
 
 // Menu organizado pelo que a pessoa faz: o trabalho do dia, a pesquisa avulsa, o financeiro e
 // as configurações. "Início" (Meu dia) fica fixo no topo, fora dos grupos. As abas dos módulos
@@ -289,12 +291,26 @@ function SidebarAstraJus({ aberta, fechar }: { aberta: boolean; fechar: () => vo
   )
 }
 
-function accentSalvo(): AccentColor {
+/** Cor que a pessoa escolheu em Meu perfil; null = não escolheu, vale a do escritório. Antes só se guardava a cor:
+ *  qualquer uma que não seja o índigo (o padrão de então) foi escolha; o índigo só conta com a marca de escolha. */
+function accentSalvo(): AccentColor | null {
   try {
     const v = localStorage.getItem(CHAVE_ACCENT)
-    if (v === 'indigo' || v === 'violet' || v === 'teal' || v === 'crimson') return v
+    if (!ehAccent(v)) return null
+    if (v !== 'indigo' || localStorage.getItem(CHAVE_ACCENT_ESCOLHIDO) === '1') return v
   } catch { /* noop */ }
-  return 'indigo'
+  return null
+}
+
+function corEscritorioSalva(): string {
+  try { return corDoEscritorio(localStorage.getItem(CHAVE_COR_ESCRITORIO)) } catch { return '' }
+}
+
+// Dentro do PerfilProvider: leva a cor do escritório (vinda do servidor) até o tema, que fica acima dos provedores.
+function AplicarCorEscritorio({ onCor }: { onCor: (cor: string) => void }) {
+  const { corEscritorio } = usePerfil()
+  useEffect(() => { if (corEscritorio !== null) onCor(corEscritorio) }, [corEscritorio, onCor])
+  return null
 }
 
 function temaSalvo(): 'light' | 'dark' {
@@ -307,7 +323,10 @@ function temaSalvo(): 'light' | 'dark' {
 
 export default function App() {
   const [aparencia, setAparencia] = useState<'light' | 'dark'>(temaSalvo)
-  const [accent, setAccent] = useState<AccentColor>(accentSalvo)
+  const [accent, setAccent] = useState<AccentColor | null>(accentSalvo)
+  const [corEscritorio, setCorEscritorio] = useState(corEscritorioSalva)
+  const efetiva = corEfetiva(accent, corEscritorio)
+  const escalaMarca = useMemo(() => efetiva.marca ? escalaDaMarca(efetiva.marca, aparencia) : undefined, [efetiva.marca, aparencia])
   const [navAberta, setNavAberta] = useState(() => window.matchMedia('(min-width: 1056px)').matches)
 
   useEffect(() => {
@@ -322,15 +341,23 @@ export default function App() {
   }, [aparencia])
 
   useEffect(() => {
-    try { localStorage.setItem(CHAVE_ACCENT, accent) } catch { /* noop */ }
+    try {
+      if (accent) { localStorage.setItem(CHAVE_ACCENT, accent); localStorage.setItem(CHAVE_ACCENT_ESCOLHIDO, '1') }
+      else { localStorage.removeItem(CHAVE_ACCENT); localStorage.removeItem(CHAVE_ACCENT_ESCOLHIDO) }
+    } catch { /* noop */ }
   }, [accent])
 
+  useEffect(() => {
+    try { if (corEscritorio) localStorage.setItem(CHAVE_COR_ESCRITORIO, corEscritorio); else localStorage.removeItem(CHAVE_COR_ESCRITORIO) } catch { /* noop */ }
+  }, [corEscritorio])
+
   return (
-    <Theme accentColor={accent} grayColor="slate" radius="medium" appearance={aparencia}>
+    <Theme accentColor={efetiva.nome} grayColor="slate" radius="medium" appearance={aparencia} style={escalaMarca}>
       <AvisosProvider>
       <ClienteProvider>
         <LimpaCacheAoTrocarSessao />
         <PerfilProvider>
+        <AplicarCorEscritorio onCor={setCorEscritorio} />
         <ModulosProvider>
         <SincronizarPreferencias />
         <DialogoSaida />
@@ -353,7 +380,7 @@ export default function App() {
                 <BuscaPaginas />
                 <CentralNotificacoes />
 
-                <ContaUsuario aparencia={aparencia} setAparencia={setAparencia} accent={accent} setAccent={setAccent} />
+                <ContaUsuario aparencia={aparencia} setAparencia={setAparencia} accent={accent} setAccent={setAccent} corEscritorio={corEscritorio} />
               </div>
             </header>
 

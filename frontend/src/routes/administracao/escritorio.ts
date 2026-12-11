@@ -6,6 +6,8 @@ import { mascaraCep, mascaraCpfCnpj, mascaraTelefone } from '../../utils/mascara
 export type PerfilEscritorio = {
   nome: string; documento: string; telefone: string; email: string; site: string
   advogado_responsavel: string
+  /** Cor principal da interface: vazio (cada pessoa escolhe), nome da lista ou hex da marca. */
+  cor_principal: string
   cep: string; logradouro: string; numero: string; complemento: string; bairro: string; cidade: string; uf: string
   atualizado_em: string | null; atualizado_por: string | null
   tem_logo: boolean; logo_versao: string | null
@@ -15,7 +17,7 @@ export type PerfilEscritorio = {
 export type FormEscritorio = Omit<PerfilEscritorio, 'atualizado_em' | 'atualizado_por' | 'tem_logo' | 'logo_versao'>
 
 export const CAMPOS_FORM = [
-  'nome', 'documento', 'telefone', 'email', 'site', 'advogado_responsavel',
+  'nome', 'documento', 'telefone', 'email', 'site', 'advogado_responsavel', 'cor_principal',
   'cep', 'logradouro', 'numero', 'complemento', 'bairro', 'cidade', 'uf',
 ] as const satisfies readonly (keyof FormEscritorio)[]
 
@@ -26,7 +28,7 @@ export const LOGO_LADO_MAX = 512
 export function formDoPerfil(p: PerfilEscritorio): FormEscritorio {
   return {
     nome: p.nome, documento: mascaraCpfCnpj(p.documento), telefone: mascaraTelefone(p.telefone), email: p.email, site: p.site,
-    advogado_responsavel: p.advogado_responsavel,
+    advogado_responsavel: p.advogado_responsavel, cor_principal: p.cor_principal ?? '',
     cep: mascaraCep(p.cep), logradouro: p.logradouro, numero: p.numero, complemento: p.complemento,
     bairro: p.bairro, cidade: p.cidade, uf: p.uf,
   }

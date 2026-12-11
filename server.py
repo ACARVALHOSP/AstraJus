@@ -67,6 +67,7 @@ import db as _db
 import google_integracao
 import integracoes
 import integracoes_http
+import escritorio
 import usuarios_admin
 from _util import _hash_token, hash_origem_djen_valido, origem_djen_legada
 from db import (
@@ -4990,6 +4991,7 @@ class _AutenticacaoBearer:
                 "avisos_publicacao": automacoes.preferencia_avisos_publicacao(perfil),
                 "nivel_acesso": perfil.get("nivel_acesso") or "operador",
                 "permissoes": usuarios_admin.permissoes_efetivas(perfil),
+                "cor_escritorio": escritorio.cor_principal(self.registro.caminho),
             }}, ensure_ascii=False).encode("utf-8"), tipo="application/json; charset=utf-8",
                 cabecalhos_extra=[(b"cache-control", b"no-store")])
             return
