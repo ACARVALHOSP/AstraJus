@@ -41,3 +41,12 @@ test('ehHexMarca', () => {
   assert.ok(ehHexMarca('#aBc123'))
   for (const ruim of ['aBc123', '#abc', '#abcdefg', '', null]) assert.ok(!ehHexMarca(ruim))
 })
+
+import { limitarEscala } from '../src/aparencia.ts'
+test('limitarEscala limita à faixa, arredonda ao passo e ignora lixo', () => {
+  assert.equal(limitarEscala(100), 100)
+  assert.equal(limitarEscala('112'), 110)
+  assert.equal(limitarEscala(10), 85)
+  assert.equal(limitarEscala(500), 130)
+  for (const ruim of ['abc', null, undefined, NaN, {}]) assert.equal(limitarEscala(ruim), 100)
+})

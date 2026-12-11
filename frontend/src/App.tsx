@@ -21,7 +21,8 @@ import LimiteDeErro from './LimiteDeErro'
 import BuscaGlobal from './BuscaGlobal'
 import AnotarRapido from './AnotarRapido'
 import ContaUsuario from './ContaUsuario'
-import { corDoEscritorio, corEfetiva, ehAccent, escalaDaMarca, type AccentColor } from './aparencia'
+import { ESCALA_PADRAO, corDoEscritorio, corEfetiva, ehAccent, escalaDaMarca, limitarEscala, type AccentColor } from './aparencia'
+import TamanhoTexto from './TamanhoTexto'
 import CentralNotificacoes from './CentralNotificacoes'
 import { NavegacaoProvider, useNavegacao } from './api/NavegacaoContext'
 import Acesso from './routes/Acesso'
@@ -48,6 +49,7 @@ const EscritorioPronto = lazy(() => import('./routes/EscritorioPronto'))
 import './app-radix.css'
 
 const CHAVE_ACCENT = 'astrajus-accent'
+const CHAVE_ESCALA = 'astrajus-escala-fonte'
 const CHAVE_ACCENT_ESCOLHIDO = 'astrajus-accent-escolhido'  // só existe se a pessoa escolheu a cor (e não é o padrão)
 const CHAVE_COR_ESCRITORIO = 'astrajus-cor-escritorio'  // última cor do escritório, para não piscar o índigo ao abrir
 
@@ -302,6 +304,10 @@ function accentSalvo(): AccentColor | null {
   return null
 }
 
+function escalaSalva(): number {
+  try { return limitarEscala(localStorage.getItem(CHAVE_ESCALA) ?? ESCALA_PADRAO) } catch { return ESCALA_PADRAO }
+}
+
 function corEscritorioSalva(): string {
   try { return corDoEscritorio(localStorage.getItem(CHAVE_COR_ESCRITORIO)) } catch { return '' }
 }
@@ -325,8 +331,12 @@ export default function App() {
   const [aparencia, setAparencia] = useState<'light' | 'dark'>(temaSalvo)
   const [accent, setAccent] = useState<AccentColor | null>(accentSalvo)
   const [corEscritorio, setCorEscritorio] = useState(corEscritorioSalva)
+  const [escala, setEscala] = useState(escalaSalva)
   const efetiva = corEfetiva(accent, corEscritorio)
-  const escalaMarca = useMemo(() => efetiva.marca ? escalaDaMarca(efetiva.marca, aparencia) : undefined, [efetiva.marca, aparencia])
+  const estiloTema = useMemo(() => ({
+    ...(efetiva.marca ? escalaDaMarca(efetiva.marca, aparencia) : {}),
+    ...(escala !== ESCALA_PADRAO ? { '--scaling': String(escala / 100) } : {}),  // o Radix deriva fontes e espaços de --scaling
+  }), [efetiva.marca, aparencia, escala])
   const [navAberta, setNavAberta] = useState(() => window.matchMedia('(min-width: 1056px)').matches)
 
   useEffect(() => {
@@ -347,12 +357,26 @@ export default function App() {
     } catch { /* noop */ }
   }, [accent])
 
+  // Menus, janelas e balões do Radix abrem num portal com o próprio .radix-themes, que não herda estilo inline:
+  // por isso as variáveis (cor da marca e tamanho do texto) vão numa regra global, depois do CSS do Radix.
+  useEffect(() => {
+    let tag = document.getElementById('aj-tema-dinamico') as HTMLStyleElement | null
+    const corpo = Object.entries(estiloTema).map(([k, v]) => `${k}: ${v};`).join(' ')
+    if (!corpo) { tag?.remove(); return }
+    if (!tag) { tag = document.createElement('style'); tag.id = 'aj-tema-dinamico'; document.head.appendChild(tag) }
+    tag.textContent = `.radix-themes { ${corpo} }`
+  }, [estiloTema])
+
+  useEffect(() => {
+    try { if (escala !== ESCALA_PADRAO) localStorage.setItem(CHAVE_ESCALA, String(escala)); else localStorage.removeItem(CHAVE_ESCALA) } catch { /* noop */ }
+  }, [escala])
+
   useEffect(() => {
     try { if (corEscritorio) localStorage.setItem(CHAVE_COR_ESCRITORIO, corEscritorio); else localStorage.removeItem(CHAVE_COR_ESCRITORIO) } catch { /* noop */ }
   }, [corEscritorio])
 
   return (
-    <Theme accentColor={efetiva.nome} grayColor="slate" radius="medium" appearance={aparencia} style={escalaMarca}>
+    <Theme accentColor={efetiva.nome} grayColor="slate" radius="medium" appearance={aparencia}>
       <AvisosProvider>
       <ClienteProvider>
         <LimpaCacheAoTrocarSessao />
@@ -378,6 +402,7 @@ export default function App() {
                 <StatusConexao />
                 <AnotarRapido />
                 <BuscaPaginas />
+                <TamanhoTexto escala={escala} setEscala={setEscala} />
                 <CentralNotificacoes />
 
                 <ContaUsuario aparencia={aparencia} setAparencia={setAparencia} accent={accent} setAccent={setAccent} corEscritorio={corEscritorio} />

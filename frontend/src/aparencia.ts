@@ -97,3 +97,16 @@ export function corEfetiva(escolhida: AccentColor | null, escritorio: string): {
   if (ehHexMarca(escritorio)) return { nome: ACCENT_PADRAO, marca: escritorio.toLowerCase() }
   return { nome: ACCENT_PADRAO, marca: null }
 }
+
+// ---- tamanho do texto (barra superior) -------------------------------------------------------------
+export const ESCALA_MIN = 85
+export const ESCALA_MAX = 130
+export const ESCALA_PASSO = 5
+export const ESCALA_PADRAO = 100
+
+/** Percentual do tamanho do texto, limitado à faixa permitida e arredondado ao passo. Valor inválido volta ao padrão. */
+export function limitarEscala(valor: unknown): number {
+  const n = typeof valor === 'string' ? Number(valor) : valor
+  if (typeof n !== 'number' || !Number.isFinite(n)) return ESCALA_PADRAO
+  return Math.min(ESCALA_MAX, Math.max(ESCALA_MIN, Math.round(n / ESCALA_PASSO) * ESCALA_PASSO))
+}
