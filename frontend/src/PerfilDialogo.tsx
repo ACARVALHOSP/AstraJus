@@ -11,12 +11,13 @@ import { reduzirFoto } from './utils/foto'
 import { avaliarPerfil } from './utils/perfil'
 import { OPCOES_AVISOS, normalizarAvisos, type AvisosPublicacao } from './utils/avisosPublicacao'
 
+const PADRAO = 'padrao-do-escritorio'
 const NIVEIS: Record<string, string> = { administrador: 'Administrador', operador: 'Operador', consulta: 'Consulta' }
 const GRAUS: Record<Grau, { texto: string; cor: 'green' | 'blue' | 'gray' }> = {
   editar: { texto: 'Pode editar', cor: 'green' }, ver: { texto: 'Só consulta', cor: 'blue' }, nenhum: { texto: 'Sem acesso', cor: 'gray' },
 }
 /** "Meu perfil": foto, nome de exibição e e-mail editáveis; acesso por área só para leitura. */
-export default function PerfilDialogo({ onClose, accent, setAccent }: { onClose: () => void; accent: AccentColor; setAccent: (a: AccentColor) => void }) {
+export default function PerfilDialogo({ onClose, accent, setAccent, corEscritorio }: { onClose: () => void; accent: AccentColor | null; setAccent: (a: AccentColor | null) => void; corEscritorio: string }) {
   const { cliente } = useCliente()
   const { avisar } = useAvisos()
   const { nome: nomeAtual, email: emailAtual, foto: fotoAtual, avisosPublicacao: avisosAtual, login, nivel, permissoes, atualizarPerfil } = usePerfil()
@@ -93,8 +94,11 @@ export default function PerfilDialogo({ onClose, accent, setAccent }: { onClose:
           <Text as="p" size="1" color="gray" mt="1">O resumo do dia só vale quando o escritório liga essa rotina; até lá você continua recebendo cada publicação.</Text>
 
           <Text as="p" size="2" weight="medium" mt="4" mb="2">Cor de destaque</Text>
-          <RadioGroup.Root value={accent} onValueChange={v => setAccent(v as AccentColor)} aria-label="Cor de destaque">
+          <RadioGroup.Root value={accent ?? PADRAO} onValueChange={v => setAccent(v === PADRAO ? null : v as AccentColor)} aria-label="Cor de destaque">
             <Flex gap="4" wrap="wrap">
+              <Text as="label" size="2">
+                <Flex align="center" gap="2"><RadioGroup.Item value={PADRAO} /><span aria-hidden="true" style={{ width: 12, height: 12, borderRadius: '50%', background: corEscritorio.startsWith('#') ? corEscritorio : `var(--${corEscritorio || 'indigo'}-9)`, display: 'inline-block' }} />Padrão do escritório</Flex>
+              </Text>
               {ACCENTS.map(a => (
                 <Text as="label" size="2" key={a.key}>
                   <Flex align="center" gap="2"><RadioGroup.Item value={a.key} /><span aria-hidden="true" style={{ width: 12, height: 12, borderRadius: '50%', background: a.cor, display: 'inline-block' }} />{a.label}</Flex>

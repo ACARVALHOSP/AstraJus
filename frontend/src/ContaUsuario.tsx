@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Box, DropdownMenu, Flex, Switch, Text } from '@radix-ui/themes'
-import { KeyRound, LogIn, LogOut, Moon, ShieldCheck, Sun, User } from 'lucide-react'
+import { KeyRound, LogIn, LogOut, Moon, ShieldCheck, SlidersHorizontal, Sun, User } from 'lucide-react'
 import type { AccentColor } from './aparencia'
 import { useCliente } from './api/ClienteContext'
 import { useNavegacao } from './api/NavegacaoContext'
@@ -11,12 +11,12 @@ const NIVEIS: Record<string, string> = { administrador: 'Administrador', operado
 
 type Props = {
   aparencia: 'light' | 'dark'; setAparencia: (a: 'light' | 'dark') => void
-  accent: AccentColor; setAccent: (a: AccentColor) => void
+  accent: AccentColor | null; setAccent: (a: AccentColor | null) => void; corEscritorio: string
 }
 
 /** Menu da conta: perfil, administração, acesso, aparência (tema e cor) e sair.
  *  Sem conexão, continua disponível para trocar a aparência e ir para a tela de Acesso. */
-export default function ContaUsuario({ aparencia, setAparencia, accent, setAccent }: Props) {
+export default function ContaUsuario({ aparencia, setAparencia, accent, setAccent, corEscritorio }: Props) {
   const { cliente, esquecer } = useCliente()
   const { irPara } = useNavegacao()
   const { nome, nivel, foto, abaPermitida } = usePerfil()
@@ -45,6 +45,7 @@ export default function ContaUsuario({ aparencia, setAparencia, accent, setAccen
             <>
               <DropdownMenu.Item onSelect={() => setPerfilAberto(true)}><User size={14} aria-hidden="true" />Meu perfil</DropdownMenu.Item>
               {abaPermitida('administracao') && <DropdownMenu.Item onSelect={() => irPara('administracao')}><ShieldCheck size={14} aria-hidden="true" />Administração</DropdownMenu.Item>}
+              {abaPermitida('configuracoes-avancadas') && <DropdownMenu.Item onSelect={() => irPara('configuracoes-avancadas')}><SlidersHorizontal size={14} aria-hidden="true" />Configurações Avançadas</DropdownMenu.Item>}
               <DropdownMenu.Item onSelect={() => irPara('acesso')}><KeyRound size={14} aria-hidden="true" />Acesso e token</DropdownMenu.Item>
             </>
           ) : (
@@ -67,7 +68,7 @@ export default function ContaUsuario({ aparencia, setAparencia, accent, setAccen
           )}
         </DropdownMenu.Content>
       </DropdownMenu.Root>
-      {perfilAberto && <PerfilDialogo accent={accent} setAccent={setAccent} onClose={() => setPerfilAberto(false)} />}
+      {perfilAberto && <PerfilDialogo accent={accent} setAccent={setAccent} corEscritorio={corEscritorio} onClose={() => setPerfilAberto(false)} />}
     </>
   )
 }

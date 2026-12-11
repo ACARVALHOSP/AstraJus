@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ImagePlus, Search, Trash2 } from 'lucide-react'
-import { AlertDialog, Button, Callout, Flex, Heading, Select, Text, TextField } from '@radix-ui/themes'
+import { AlertDialog, Button, Callout, Flex, Heading, RadioGroup, Select, Text, TextField } from '@radix-ui/themes'
 import { useAlteracoesPendentes } from '../../AlteracoesPendentes'
 import { useAvisos } from '../../Avisos'
 import Carregamento from '../../Carregamento'
 import { useCliente } from '../../api/ClienteContext'
 import { ErroMCP } from '../../api/mcpClient'
 import { buscarJson, enviarJson, requisitar } from '../../api/rest'
+import { usePerfil } from '../../api/PerfilContext'
 import { UFS } from '../../api/ufs'
+import { ACCENTS, ehHexMarca, textoSobre, visivelNosFundos } from '../../aparencia'
 import { prepararLogo } from '../../utils/logo'
 import { erroCpfCnpj, erroEmail, erroTelefone, mascaraCep, mascaraCpfCnpj, mascaraTelefone } from '../../utils/mascaras'
 import {
@@ -21,6 +23,9 @@ type DadosCnpj = {
   endereco: { cep: string; rua: string; numero: string; complemento: string; bairro: string; cidade: string; estado: string }
 }
 const NENHUM = '__nenhum'
+const SEM_COR = '__sem-cor'
+const MARCA = '__marca'
+const HEX_INICIAL = '#2563eb'
 const URL_PERFIL = '/admin/escritorio/api'
 const URL_LOGO = '/admin/escritorio/logo'
 const mensagemDe = (e: unknown, padrao: string) => e instanceof Error ? e.message : padrao
@@ -29,6 +34,8 @@ const mensagemDe = (e: unknown, padrao: string) => e instanceof Error ? e.messag
 export default function EscritorioAdmin({ token, usuarios }: { token: string; usuarios: Usuario[] }) {
   const { cliente } = useCliente()
   const { avisar } = useAvisos()
+  const { atualizarPerfil } = usePerfil()
+  const [hexTexto, setHexTexto] = useState(HEX_INICIAL)
   const [perfil, setPerfil] = useState<PerfilEscritorio | null>(null)
   const [form, setForm] = useState<FormEscritorio | null>(null)
   const [carregando, setCarregando] = useState(true)
@@ -73,6 +80,9 @@ export default function EscritorioAdmin({ token, usuarios }: { token: string; us
   }, [credencial, aplicar, carregarLogo])
 
   useEffect(() => { void carregar() }, [carregar])
+  // O campo de hex acompanha o formulário quando ele muda por fora (carregar, descartar); digitar pela metade não o altera.
+  const corForm = form?.cor_principal ?? ''
+  useEffect(() => { if (ehHexMarca(corForm)) setHexTexto(atual => atual.toLowerCase() === corForm ? atual : corForm) }, [corForm])
   useEffect(() => () => { setLogoUrl(u => { if (u) URL.revokeObjectURL(u); return '' }) }, [])
 
   const mudar = <K extends keyof FormEscritorio>(campo: K, valor: FormEscritorio[K]) => { setForm(f => f && { ...f, [campo]: valor }); setErro('') }
@@ -86,7 +96,9 @@ export default function EscritorioAdmin({ token, usuarios }: { token: string; us
       cep: form.cep && form.cep.replace(/\D/g, '').length !== 8 ? 'O CEP tem 8 números.' : '',
     }
   }, [form])
-  const temErro = Object.values(erros).some(Boolean)
+  const emMarca = ehHexMarca(form?.cor_principal)
+  const erroHex = emMarca && !ehHexMarca(hexTexto) ? 'Use o formato #rrggbb, por exemplo #1d4ed8.' : ''
+  const temErro = Object.values(erros).some(Boolean) || Boolean(erroHex)
 
   async function salvar() {
     if (!form || temErro) return
@@ -94,6 +106,7 @@ export default function EscritorioAdmin({ token, usuarios }: { token: string; us
     try {
       const { escritorio } = await enviarJson<{ escritorio: PerfilEscritorio }>(credencial, URL_PERFIL, corpoDoForm(form), 'PUT', undefined, { cache: 'no-store' })
       aplicar(escritorio)
+      atualizarPerfil({ corEscritorio: escritorio.cor_principal })  // a interface do administrador já muda
       avisar({ texto: 'Dados do escritório salvos.' })
     } catch (e) { setErro(mensagemDe(e, 'Não foi possível salvar.')) }
     finally { setOcupado(false) }
@@ -265,6 +278,42 @@ export default function EscritorioAdmin({ token, usuarios }: { token: string; us
             </Select.Root>
             <Text size="1" color="gray">Indicado como responsável do escritório. Por enquanto é só um cadastro: ainda não preenche petições nem contatos novos.</Text>
           </div>
+        </section>
+
+        <section className="escritorio__secao" aria-labelledby="esc-aparencia">
+          <Heading as="h3" size="3" id="esc-aparencia">Aparência</Heading>
+          <Text as="p" size="2" color="gray">Cor principal da interface. Vale para quem não escolheu a própria cor em Meu perfil.</Text>
+          <RadioGroup.Root aria-label="Cor principal do escritório" disabled={ocupado}
+            value={emMarca ? MARCA : form.cor_principal || SEM_COR}
+            onValueChange={v => {
+              if (v === MARCA) { const hex = ehHexMarca(hexTexto) ? hexTexto.toLowerCase() : HEX_INICIAL; setHexTexto(hex); mudar('cor_principal', hex) }
+              else mudar('cor_principal', v === SEM_COR ? '' : v)
+            }}>
+            <Flex gap="3" wrap="wrap">
+              <Text as="label" size="2"><Flex align="center" gap="2"><RadioGroup.Item value={SEM_COR} />Sem cor do escritório</Flex></Text>
+              {ACCENTS.map(a => (
+                <Text as="label" size="2" key={a.key}>
+                  <Flex align="center" gap="2"><RadioGroup.Item value={a.key} /><span className="escritorio__amostra" aria-hidden="true" style={{ background: a.cor }} />{a.label}</Flex>
+                </Text>
+              ))}
+              <Text as="label" size="2"><Flex align="center" gap="2"><RadioGroup.Item value={MARCA} />Cor da marca</Flex></Text>
+            </Flex>
+          </RadioGroup.Root>
+          {emMarca && (
+            <div className="form-campo">
+              <label className="form-campo-label" htmlFor="esc-cor-hex">Cor da marca (hex)</label>
+              <Flex gap="2" align="center">
+                <input type="color" aria-label="Escolher a cor da marca" className="escritorio__seletor" disabled={ocupado}
+                  value={ehHexMarca(hexTexto) ? hexTexto.toLowerCase() : HEX_INICIAL}
+                  onChange={e => { setHexTexto(e.target.value); mudar('cor_principal', e.target.value.toLowerCase()) }} />
+                <TextField.Root id="esc-cor-hex" value={hexTexto} maxLength={7} placeholder="#1d4ed8" disabled={ocupado} aria-invalid={Boolean(erroHex)}
+                  onChange={e => { const v = e.target.value.trim(); setHexTexto(v); if (ehHexMarca(v)) mudar('cor_principal', v.toLowerCase()) }} />
+                {ehHexMarca(hexTexto) && <span className="escritorio__previa" style={{ background: hexTexto, color: textoSobre(hexTexto) }}>Botão</span>}
+              </Flex>
+              {erroHex && <Text size="1" color="red" role="alert">{erroHex}</Text>}
+              {!erroHex && ehHexMarca(hexTexto) && !visivelNosFundos(hexTexto) && <Text size="1" color="amber">Essa cor é clara ou escura demais e quase some no tema claro ou no escuro. Prefira um tom médio.</Text>}
+            </div>
+          )}
         </section>
 
         <section className="escritorio__secao" aria-labelledby="esc-endereco">

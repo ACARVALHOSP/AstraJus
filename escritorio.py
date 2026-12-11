@@ -17,8 +17,12 @@ UFS = frozenset("AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS 
 CAMPOS = {
     "nome": 120, "documento": 14, "telefone": 15, "email": 254, "site": 200,
     "advogado_responsavel": 120,
+    "cor_principal": 7,
     "cep": 8, "logradouro": 160, "numero": 20, "complemento": 80, "bairro": 80, "cidade": 80, "uf": 2,
 }
+# Cor principal da interface: vazio (cor de cada pessoa), um nome da paleta fixa ou o hex da marca (#rrggbb).
+CORES_PALETA = frozenset("indigo violet teal crimson blue green orange tomato".split())
+_HEX = re.compile(r"^#[0-9a-f]{6}$")
 _NUMERICOS = ("documento", "telefone", "cep")
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _CONTROLE = re.compile(r"[\x00-\x1f\x7f]")
@@ -33,6 +37,10 @@ def _garantir(c: sqlite3.Connection) -> None:
     c.execute(f"""CREATE TABLE IF NOT EXISTS escritorio_perfil (
         id INTEGER PRIMARY KEY CHECK (id = 1), {colunas},
         atualizado_em TEXT NOT NULL, atualizado_por TEXT NOT NULL)""")
+    existentes = {linha[1] for linha in c.execute("PRAGMA table_info(escritorio_perfil)")}
+    for campo in CAMPOS:  # bancos criados antes de um campo novo
+        if campo not in existentes:
+            c.execute(f"ALTER TABLE escritorio_perfil ADD COLUMN {campo} TEXT NOT NULL DEFAULT ''")
     c.execute("""CREATE TABLE IF NOT EXISTS escritorio_logo (
         id INTEGER PRIMARY KEY CHECK (id = 1), tipo TEXT NOT NULL, dados BLOB NOT NULL,
         atualizado_em TEXT NOT NULL)""")
@@ -120,6 +128,9 @@ def validar(dados: dict, responsaveis: set[str] | None = None) -> dict:
             r["site"] = "https://" + r["site"]
         if len(r["site"]) > CAMPOS["site"] or re.search(r"\s", r["site"]) or "." not in r["site"]:
             raise ValueError("Site inválido.")
+    r["cor_principal"] = r["cor_principal"].lower()
+    if r["cor_principal"] and r["cor_principal"] not in CORES_PALETA and not _HEX.match(r["cor_principal"]):
+        raise ValueError("Cor inválida. Escolha uma cor da lista ou informe o hex da marca (#rrggbb).")
     if r["cep"] and len(r["cep"]) != 8:
         raise ValueError("O CEP deve ter 8 dígitos.")
     if r["uf"]:
@@ -143,6 +154,14 @@ def obter(caminho) -> dict:
     perfil = dict(zip(CAMPOS, linha[:len(CAMPOS)])) if linha else {campo: "" for campo in CAMPOS}
     return {**perfil, "atualizado_em": linha[-2] if linha else None, "atualizado_por": linha[-1] if linha else None,
             "tem_logo": bool(logo), "logo_versao": logo[0] if logo else None}
+
+
+def cor_principal(caminho) -> str:
+    """Só a cor principal, para qualquer pessoa conectada (a tela a aplica a quem não escolheu a sua)."""
+    try:
+        return obter(caminho)["cor_principal"]
+    except sqlite3.Error:
+        return ""
 
 
 def salvar(caminho, dados: dict, ator: str, responsaveis: set[str] | None = None) -> dict:

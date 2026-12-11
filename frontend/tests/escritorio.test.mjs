@@ -6,7 +6,7 @@ import {
 
 const perfil = {
   nome: 'Guedes advogados', documento: '11222333000181', telefone: '51999998888', email: 'a@b.com', site: '',
-  advogado_responsavel: 'ana', cep: '90010000', logradouro: 'Rua A', numero: '1', complemento: '', bairro: 'Centro',
+  advogado_responsavel: 'ana', cor_principal: '#1a7f5c', cep: '90010000', logradouro: 'Rua A', numero: '1', complemento: '', bairro: 'Centro',
   cidade: 'Porto Alegre', uf: 'RS', atualizado_em: null, atualizado_por: null, tem_logo: false, logo_versao: null,
 }
 
@@ -18,7 +18,7 @@ test('o formulário mostra máscaras e o corpo do envio volta a texto aparado', 
   assert.ok(!('tem_logo' in f) && !('atualizado_em' in f))
   const corpo = corpoDoForm({ ...f, nome: '  Guedes  ' })
   assert.equal(corpo.nome, 'Guedes')
-  assert.equal(Object.keys(corpo).length, 13)
+  assert.equal(Object.keys(corpo).length, 14)
 })
 
 test('só conta como alterado o que mudou de verdade, ignorando espaços nas pontas', () => {

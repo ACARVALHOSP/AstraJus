@@ -5,6 +5,7 @@ from pathlib import Path
 import httpx
 import db
 import server
+import escritorio
 import usuarios_admin
 
 class PerfilSessaoTest(unittest.TestCase):
@@ -28,6 +29,10 @@ class PerfilSessaoTest(unittest.TestCase):
                     self.assertEqual({k: usuario[k] for k in ('login', 'nome_completo', 'nivel_acesso')},
                                      {'login': 'ana', 'nome_completo': 'Ana Exemplo', 'nivel_acesso': 'consulta'})
                     self.assertEqual(set(usuario['permissoes'].values()), {'ver'})
+                    self.assertEqual(usuario['cor_escritorio'], '')
+                    escritorio.salvar(registro.caminho, {'nome': 'Escritório X', 'cor_principal': '#1a7f5c'}, 'usuario:ana')
+                    r = await c.get('/responsaveis/me', headers={'Authorization': 'Bearer '+ana['token']})
+                    self.assertEqual(r.json()['usuario']['cor_escritorio'], '#1a7f5c')
                     usuarios_admin.alterar(registro, {'status': 'bloqueado'}, 'bootstrap', 'ana')
                     self.assertEqual((await c.get('/responsaveis/me', headers={'Authorization': 'Bearer '+ana['token']})).status_code, 401)
         asyncio.run(verificar())
