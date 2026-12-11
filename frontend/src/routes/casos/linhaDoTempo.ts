@@ -3,6 +3,7 @@
 // Eventos futuros ficam de fora: prazos e audiências a vencer são consultados em Atividades e na Agenda.
 import { ROTULO_STATUS as STATUS_ATIVIDADE, COR_STATUS as COR_ATIVIDADE, ROTULO_TIPO as TIPO_ATIVIDADE } from '../atividades/dados.ts'
 import { formatarNumeroCNJ } from '../../utils/formatadores.ts'
+import { observacoesLegiveis } from './memoriaPrazo.ts'
 import type { PublicacaoOab } from '../publicacoes-oab/dados'
 import type { Atividade } from './AtividadesCaso'
 import type { AtividadeResumo, Movimento, VinculoCaso } from './consultasCaso'
@@ -66,7 +67,7 @@ export function eventosAtividades(ats: Atividade[], nomePessoa: (login: string |
     if (!a.data) return [] // sem data não tem lugar na linha do tempo
     const selos: Selo[] = [{ texto: TIPO_ATIVIDADE[a.tipo] ?? a.tipo, cor: 'gray' }, { texto: STATUS_ATIVIDADE[a.status] ?? a.status, cor: COR_ATIVIDADE[a.status] ?? 'gray' }]
     const resp = nomePessoa(a.responsavel)
-    return [{ id: `ati:${a.id}`, tipo: 'atividade' as const, dia: a.data, hora: a.hora ?? '', titulo: a.titulo, detalhe: resp ? `Responsável: ${resp}` : '', selos, texto: (a.observacoes ?? '').trim() }]
+    return [{ id: `ati:${a.id}`, tipo: 'atividade' as const, dia: a.data, hora: a.hora ?? '', titulo: a.titulo, detalhe: resp ? `Responsável: ${resp}` : '', selos, texto: observacoesLegiveis(a.observacoes) }]
   })
 }
 

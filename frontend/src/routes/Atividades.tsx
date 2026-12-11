@@ -14,6 +14,7 @@ import { useCasos, useNomePessoa, useResponsaveis } from '../api/consultas'
 import { SeloContraprova } from './atividades/contraprova'
 import { gerarDossie } from './atividades/dossie'
 import { useContraprovas } from './atividades/useContraprovas'
+import BlocoMemoriaPrazo from './atividades/BlocoMemoriaPrazo'
 import { Badge, Button, Callout, Checkbox, Dialog, Flex, Select, Text, TextField } from '@radix-ui/themes'
 import { AlertTriangle, CalendarCheck, Info, PanelRight } from 'lucide-react'
 import { useCliente } from '../api/ClienteContext'
@@ -366,8 +367,7 @@ export default function Atividades() {
 
         {a.observacoes && (
           <div className="td-painel-bloco">
-            <Text size="2" weight="bold">Observações</Text>
-            <Text size="2" color="gray" style={{ whiteSpace: 'pre-wrap' }}>{a.observacoes}</Text>
+            <BlocoMemoriaPrazo observacoes={a.observacoes} />
           </div>
         )}
 

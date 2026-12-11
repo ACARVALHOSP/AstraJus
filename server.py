@@ -7329,10 +7329,12 @@ class _AutenticacaoBearer:
                 raise agenda_atividades.ErroAgenda("Informe um objeto JSON.", 400)
             caso_agenda = self.gestao.obter_caso(caso_id) or {}
             numero_agenda = (caso_agenda.get("processos") or [None])[0]
-            descricao_agenda = "\n".join(filter(None, [
+            atividade_agenda = next((a for a in self.gestao.listar_atividades(caso_id) if a["id"] == aid), None) or {}
+            resumo_prazo = prazos_contraprova.resumo_memoria(atividade_agenda.get("observacoes"))
+            descricao_agenda = "\n\n".join(filter(None, ["\n".join(resumo_prazo), "\n".join(filter(None, [
                 f"Processo: {numero_agenda}" if numero_agenda else "",
                 f"Abrir no AstraJus: {_base_publica(scope)}/radix/#/casos?id={caso_id}&aba=atividades&atividadeId={aid}",
-            ]))
+            ]))]))
             async with _cliente(20) as http_cliente:
                 if metodo == 'POST' and dados == {'reconciliar_institucional': True} and self.integracoes:
                     token, calendario = await agenda_atividades.conectar(registro_calendar, self.google_client_id, self.google_client_secret, http_cliente)

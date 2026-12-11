@@ -20,6 +20,7 @@ import CalculadoraPrazo from './publicacoes-oab/AtividadePublicacao'
 import type { Atividade as AtividadeCaso } from './casos/AtividadesCaso'
 import { COR_STATUS, COR_TIPO, dataCurta, isoLocal, ROTULO_STATUS, ROTULO_TIPO } from './atividades/dados'
 import { DIAS_SEMANA, deslocar, diasDaVisao, gerarIcs, paraData, tituloDaVisao, type Visao } from './atividades/agenda'
+import { observacoesLegiveis } from './casos/memoriaPrazo'
 import './atividades/agenda.scss'
 
 type Item = {
@@ -131,7 +132,7 @@ export default function Agenda() {
     if (!comData.length) { avisar({ tipo: 'info', texto: 'Não há atividades neste período para exportar.' }); return }
     const ics = gerarIcs(comData.map(a => ({
       id: `${a.caso_id}-${a.id}`, titulo: a.titulo, data: a.data!, hora: a.hora, tipo: ROTULO_TIPO[a.tipo] ?? a.tipo,
-      descricao: [a.caso?.titulo, a.responsavel && `Responsável: ${nomePessoa(a.responsavel)}`, a.observacoes].filter(Boolean).join('\n'),
+      descricao: [a.caso?.titulo, a.responsavel && `Responsável: ${nomePessoa(a.responsavel)}`, observacoesLegiveis(a.observacoes)].filter(Boolean).join('\n'),
     })))
     const link = document.createElement('a')
     link.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar;charset=utf-8' }))
