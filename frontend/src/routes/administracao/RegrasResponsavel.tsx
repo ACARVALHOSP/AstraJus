@@ -6,7 +6,7 @@ import { buscarJson, enviarJson } from '../../api/rest'
 import {
   erroDasRegras, LIMITE_REGRAS, moverRegra, resumoRegra, temPessoa, temValor, tipoDe, TIPOS,
   type Regra, type TipoRegra,
-} from './regrasResponsavel'
+} from './regrasResponsavelDados'
 
 type Estado = { regras: Regra[]; ativa: boolean; sem_responsavel: number }
 type Simulacao = { itens: { caso_id: string; titulo: string; responsavel: string | null; motivo: string | null }[]; total: number }

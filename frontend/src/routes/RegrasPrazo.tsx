@@ -9,7 +9,7 @@ import { useCliente } from '../api/ClienteContext'
 import { usePerfil } from '../api/PerfilContext'
 import { buscarJson, enviarJson, requisitar } from '../api/rest'
 import CampoTpu from './processo/CampoTpu'
-import type { ItemTpu } from './processo/buscaProcessos'
+import type { ItemTpu } from './processo/buscaProcessosDados'
 import { resumoDaRegra, type EscopoItem, type Regra, type TipoPrazo } from './casos/regrasPrazo'
 import './home/home-radix.css'
 

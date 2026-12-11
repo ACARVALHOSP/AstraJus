@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Button, Flex, Text, TextField } from '@radix-ui/themes'
 import { Search } from 'lucide-react'
 import { useCliente } from '../../api/ClienteContext'
-import { rotuloItemTpu, type ItemTpu } from './buscaProcessos'
+import { rotuloItemTpu, type ItemTpu } from './buscaProcessosDados'
 
 type Resposta = { erro?: boolean; itens?: ItemTpu[] }
 

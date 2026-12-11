@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { erroDasRegras, moverRegra, resumoRegra, LIMITE_REGRAS } from '../src/routes/administracao/regrasResponsavel.ts'
+import { erroDasRegras, moverRegra, resumoRegra, LIMITE_REGRAS } from '../src/routes/administracao/regrasResponsavelDados.ts'
 
 const r = (tipo, valor = '', responsavel = '', extra = {}) => ({ tipo, valor, responsavel, ativo: true, ...extra })
 const ativos = ['ana', 'bia']
