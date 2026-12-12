@@ -382,7 +382,7 @@ export default function PainelPublicacoes({ Captura, abas }: { Captura: Componen
   }
   function vinculo(p: PublicacaoOab) {
     if (p.caso_id) {
-      return <button type="button" className="oab-vinculo" title={formatarNomeExibicao(p.caso_titulo) || undefined} disabled={ocupada || lote} onClick={() => abrirAcao('processo', p)}>{formatarNomeExibicao(p.caso_titulo) || 'Processo vinculado'}</button>
+      return <button type="button" className="oab-vinculo" title={tituloProcesso(p.caso_titulo) || undefined} disabled={ocupada || lote} onClick={() => abrirAcao('processo', p)}>{tituloProcesso(p.caso_titulo) || 'Processo vinculado'}</button>
     }
     if (p.status !== 'nao_tratada') return null
     return <span className="oab-sem-vinculo"><Unlink size={12} aria-hidden="true" /> Sem processo vinculado</span>
