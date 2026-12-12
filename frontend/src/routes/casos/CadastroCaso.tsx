@@ -32,6 +32,7 @@ import {
   mascaraValor,
   ROTULO_ORIGEM,
   STATUS_PROCESSO,
+  sugerirFase,
   textoValor,
 } from './dadosCapa'
 
@@ -377,6 +378,15 @@ export default function CadastroCaso({
                       <div key={chave} className="form-campo">
                         <label className="form-campo-label" htmlFor={idCampo}>{rotulo}</label>
                         {controle}
+                        {chave === 'fase' && !atual.fase && (() => {
+                          const sugestao = sugerirFase(capa)
+                          return sugestao && (
+                            <Flex align="center" gap="2" wrap="wrap" mt="1">
+                              <Text size="1" color="gray">Sugestão: {sugestao.fase} ({sugestao.motivo}).</Text>
+                              <Button type="button" variant="ghost" size="1" disabled={salvando} onClick={() => alterarCampoCapa(numero, capa, 'fase', sugestao.fase)}>Usar</Button>
+                            </Flex>
+                          )
+                        })()}
                         {chave === 'valor_causa' && invalido && (
                           <Text size="1" color="red">Valor inválido.</Text>
                         )}

@@ -63,6 +63,8 @@ export type Caso = {
   ultima_movimentacao_data?: string | null
   ultima_movimentacao_descricao?: string | null
   polos?: PoloCliente[]
+  autor?: string | null
+  reu?: string | null
 }
 
 type Cliente = { id: string; nome?: string }

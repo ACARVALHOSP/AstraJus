@@ -112,6 +112,25 @@ class CapaCompletadaPeloSnapshotTest(unittest.TestCase):
         self.assertEqual((manual['assuntos'], manual['nivel_sigilo'], manual['cidade']), (['X'], 1, 'Outra'))
 
 
+class LocalidadePeloOrgaoTest(unittest.TestCase):
+    def test_deduz_municipio_do_nome_do_orgao_so_quando_inequivoco(self):
+        import server
+        f = server._localidade_por_orgao
+        self.assertEqual(f('Foro de Praia Grande - 1ª Vara Cível', 'TJSP'), {'cidade': 'Praia Grande', 'uf': 'SP'})
+        self.assertEqual(f('1ª Vara do Trabalho de São Paulo - Zona Leste', 'trt2'), {'cidade': 'São Paulo', 'uf': 'SP'})
+        self.assertEqual(f('2ª Vara de Família e Sucessões de Santos', 'tjsp'), {'cidade': 'Santos', 'uf': 'SP'})
+        self.assertEqual(f('Foro Regional IX - Vila Prudente', 'tjsp'), {'cidade': 'São Paulo', 'uf': 'SP'})
+        self.assertEqual(f('Vara da Fazenda Pública', 'tjsp'), {})
+        self.assertEqual(f('Foro de Praia Grande', 'tjrj'), {})  # existe em SP e SC, nenhuma no RJ
+        self.assertEqual(f('Foro de Praia Grande', 'stj'), {})
+
+    def test_capa_sem_municipio_usa_o_orgao_e_nao_sobrescreve(self):
+        import server
+        capa = server._completar_capa_com_datajud({'orgao_julgador': 'Foro de Praia Grande - 1ª Vara Cível', 'tribunal': 'TJSP', 'cidade': None, 'origens': {}})
+        self.assertEqual((capa['cidade'], capa['uf'], capa['origens']['cidade']), ('Praia Grande', 'SP', 'orgao'))
+        manual = server._completar_capa_com_datajud({'orgao_julgador': 'Foro de Praia Grande', 'tribunal': 'TJSP', 'cidade': 'Outra', 'uf': 'SP'})
+        self.assertEqual(manual['cidade'], 'Outra')
+
 class DjenDebugTest(unittest.TestCase):
     """GET /debug/djen/<numero>: devolve o JSON bruto do DJEN, sem transformar."""
 
