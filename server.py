@@ -2426,12 +2426,12 @@ def _enviar_token_por_email(cfg: ConfiguracaoSMTP, destino: str, token: str) -> 
         if cfg is None:
             raise ValueError("SMTP não configurado.")
     mensagem = EmailMessage()
-    mensagem["Subject"] = "Seu token de acesso ao cnj-processual"
+    mensagem["Subject"] = "Seu token de acesso ao AstraJus"
     mensagem["From"] = cfg.remetente
     mensagem["To"] = destino
     mensagem.set_content(
         "Olá,\n\n"
-        "Este é o seu token de acesso ao servidor cnj-processual:\n\n"
+        "Este é o seu token de acesso ao AstraJus:\n\n"
         f"{token}\n\n"
         "Anote o token agora. Ele não será mostrado novamente. Se perder, peça um novo em /cadastro,\n"
         "e o anterior deixa de valer.\n\n"
@@ -2441,13 +2441,13 @@ def _enviar_token_por_email(cfg: ConfiguracaoSMTP, destino: str, token: str) -> 
     )
     mensagem.add_alternative(emails_html.montar(
         "Seu token de acesso",
-        ["Este é o seu token de acesso ao servidor cnj-processual. Anote-o agora: ele não será mostrado novamente."],
+        ["Este é o seu token de acesso ao AstraJus. Anote-o agora: ele não será mostrado novamente."],
         codigo=token,
         notas=["Use-o no cabeçalho Authorization: Bearer <token> da configuração do seu cliente MCP. "
                "Se perder, peça um novo em /cadastro; o anterior deixa de valer.",
                "Não compartilhe este token. Se você não pediu este e-mail, ignore-o: o token anterior "
                "só deixa de valer se você solicitar um novo."],
-        preheader="Seu token de acesso ao cnj-processual está neste e-mail.",
+        preheader="Seu token de acesso ao AstraJus está neste e-mail.",
         rodape="AstraJus · Mensagem automática, não é preciso responder.",
     ), subtype="html")
     _entregar_email(cfg, mensagem)
@@ -2575,7 +2575,7 @@ def _enviar_aviso_monitoramento(cfg: ConfiguracaoSMTP, destino: str, criterio: d
     """E-mail de resumo (não o texto completo) avisando sobre publicações novas de um Monitoramento."""
     descricao = criterio.get("numero_processo") or f"OAB {criterio.get('numero_oab')}/{criterio.get('uf_oab') or '?'}"
     url_base = os.environ.get("CNJ_MCP_URL_PUBLICA", "").strip().rstrip("/")
-    link = f"{url_base}/app" if url_base else "/app"
+    link = f"{url_base}/radix/#/monitoramentos" if url_base else "/radix/#/monitoramentos"
 
     linhas = ["Olá,", "", f"Encontramos {len(itens)} publicação(ões) nova(s) para {descricao}:", ""]
     for item in itens[:10]:
@@ -2591,7 +2591,7 @@ def _enviar_aviso_monitoramento(cfg: ConfiguracaoSMTP, destino: str, criterio: d
         if cfg is None:
             raise ValueError("SMTP não configurado.")
     mensagem = EmailMessage()
-    mensagem["Subject"] = f"cnj-processual: {len(itens)} publicação(ões) nova(s) para {descricao}"
+    mensagem["Subject"] = f"AstraJus: {len(itens)} publicação(ões) nova(s) para {descricao}"
     mensagem["From"] = cfg.remetente
     mensagem["To"] = destino
     mensagem.set_content("\n".join(linhas))
@@ -2615,14 +2615,14 @@ def _enviar_aviso_expiracao(cfg: ConfiguracaoSMTP, destino: str, criterio: dict,
     """E-mail avisando que o monitoramento expirará em breve."""
     descricao = criterio.get("numero_processo") or f"OAB {criterio.get('numero_oab')}/{criterio.get('uf_oab') or '?'}"
     url_base = os.environ.get("CNJ_MCP_URL_PUBLICA", "").strip().rstrip("/")
-    link = f"{url_base}/app" if url_base else "/app"
+    link = f"{url_base}/radix/#/monitoramentos" if url_base else "/radix/#/monitoramentos"
 
     if _COFRE_INTEGRACOES:
         cfg = _smtp_do_ambiente()
         if cfg is None:
             raise ValueError("SMTP não configurado.")
     mensagem = EmailMessage()
-    mensagem["Subject"] = f"cnj-processual: monitoramento de {descricao} expira em {dias_restantes} dia(s)"
+    mensagem["Subject"] = f"AstraJus: monitoramento de {descricao} expira em {dias_restantes} dia(s)"
     mensagem["From"] = cfg.remetente
     mensagem["To"] = destino
     mensagem.set_content(
@@ -2646,14 +2646,14 @@ def _enviar_aviso_expiracao(cfg: ConfiguracaoSMTP, destino: str, criterio: dict,
 def _enviar_aviso_atividade_delegada(cfg: ConfiguracaoSMTP, destino: str, atividade: dict) -> None:
     """E-mail avisando que uma atividade (tarefa/evento/prazo) foi delegada para este usuário."""
     url_base = os.environ.get("CNJ_MCP_URL_PUBLICA", "").strip().rstrip("/")
-    link = f"{url_base}/app" if url_base else "/app"
+    link = f"{url_base}/radix/#/atividades" if url_base else "/radix/#/atividades"
 
     if _COFRE_INTEGRACOES:
         cfg = _smtp_do_ambiente()
         if cfg is None:
             raise ValueError("SMTP não configurado.")
     mensagem = EmailMessage()
-    mensagem["Subject"] = f"cnj-processual: nova atividade delegada - {atividade.get('titulo', '')}"
+    mensagem["Subject"] = f"AstraJus: nova atividade delegada - {atividade.get('titulo', '')}"
     mensagem["From"] = cfg.remetente
     mensagem["To"] = destino
     partes = ["Olá,", "", f"Uma atividade foi delegada para você: {atividade.get('titulo', '')}"]
