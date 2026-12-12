@@ -392,7 +392,7 @@ export default function ListaCasos({ onAbrir }: { onAbrir: (id: string) => void 
 
   const viewsPadrao: ViewPadrao[] = [
     { id: 'andamento', rotulo: 'Em andamento', contagem: contagem('andamento') },
-    { id: 'revisar', rotulo: 'Publicação a revisar', contagem: contagem('revisar'), alerta: true },
+    { id: 'revisar', rotulo: 'Com publicação a revisar', contagem: contagem('revisar'), alerta: true },
     { id: 'atrasado', rotulo: 'Prazo atrasado', contagem: contagem('atrasado'), alerta: true },
     { id: 'parado', rotulo: `Sem movimentação há ${DIAS_PARADO} dias`, contagem: contagem('parado') },
     { id: 'encerrados', rotulo: 'Encerrados', contagem: contagem('encerrados') },

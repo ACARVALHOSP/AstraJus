@@ -71,6 +71,12 @@ export default function LinhaDoTempoCaso({ casoId }: { casoId: string }) {
         <input className="linha-tempo__busca" type="search" value={busca} placeholder="Buscar na linha do tempo" aria-label="Buscar na linha do tempo"
           onChange={e => { setBusca(e.target.value); setLimite(POR_PAGINA) }} />
       </div>
+      {/* Logo abaixo dos filtros: explica por que a contagem de atividades pode ser menor que a da aba. */}
+      {linha.futurosOcultos > 0 && (
+        <Text as="p" size="1" color="gray">
+          {linha.futurosOcultos === 1 ? '1 atividade com data futura não aparece' : `${linha.futurosOcultos} atividades com data futura não aparecem`} aqui: veja na aba Atividades.
+        </Text>
+      )}
 
       {linha.grupos.length === 0 ? (
         <Callout.Root color="gray" size="1" role="status">
@@ -115,11 +121,6 @@ export default function LinhaDoTempoCaso({ casoId }: { casoId: string }) {
         <Text size="1" color="gray">{linha.mostrados} de {linha.total} eventos</Text>
         {linha.mostrados < linha.total && <Button variant="soft" size="1" onClick={() => setLimite(l => l + POR_PAGINA)}>Mostrar mais antigos</Button>}
       </div>
-      {linha.futurosOcultos > 0 && (
-        <Text as="p" size="1" color="gray">
-          {linha.futurosOcultos === 1 ? '1 atividade com data futura não aparece' : `${linha.futurosOcultos} atividades com data futura não aparecem`} aqui: veja na aba Atividades.
-        </Text>
-      )}
     </div>
   )
 }
