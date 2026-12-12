@@ -5072,6 +5072,10 @@ class _AutenticacaoBearer:
             if rota_meet:
                 await self._meet_da_atividade(scope, send, rota_meet[1], int(rota_meet[2]))
                 return
+            rota_aviso = re.fullmatch(r"/casos/([^/]+)/atividades/([0-9]+)/aviso", caminho)
+            if rota_aviso:
+                await self._aviso_cliente_atividade(scope, receive, send, rota_aviso[1], int(rota_aviso[2]))
+                return
             rota_agenda = re.fullmatch(r"/casos/([^/]+)/atividades/([0-9]+)/agenda", caminho)
             if rota_agenda:
                 await self._agenda_da_atividade(scope, receive, send, rota_agenda[1], int(rota_agenda[2]))
@@ -7149,6 +7153,10 @@ class _AutenticacaoBearer:
                 if not titulo:
                     await _json(send, 400, _erro("Informe o título da atividade."))
                     return
+                # caso_id não tem mais FK (atividades sem processo): o processo precisa existir.
+                if caso_id != _db.CASO_SEM_PROCESSO and self.gestao.obter_caso(caso_id) is None:
+                    await _json(send, 404, _erro("Processo não encontrado."))
+                    return
                 responsavel = (dados.get("responsavel") or "").strip() or scope.get("usuario")
                 if responsavel and self.registro is not None and responsavel not in self.registro.ativos():
                     await _json(send, 400, _erro("Responsável inválido."))
@@ -7416,7 +7424,8 @@ class _AutenticacaoBearer:
         numero = (caso.get("processos") or [None])[0]
         descricao = "\n".join(filter(None, [
             f"Processo: {numero}" if numero else "",
-            f"Abrir no AstraJus: {_base_publica(scope)}/radix/#/casos?id={caso_id}&aba=atividades&atividadeId={aid}",
+            f"Abrir no AstraJus: {_base_publica(scope)}/radix/#/casos?id={caso_id}&aba=atividades&atividadeId={aid}"
+            if caso_id != _db.CASO_SEM_PROCESSO else "",
         ]))
         try:
             async with _cliente(20) as http_cliente:
@@ -7434,6 +7443,63 @@ class _AutenticacaoBearer:
             return
         self.gestao.gravar_meet_atividade(caso_id, aid, url)
         await _json(send, 201, {"meet_url": url, "link": evento.get("htmlLink")})
+
+    async def _aviso_cliente_atividade(self, scope, receive, send, caso_id: str, aid: int):
+        """GET /casos/<id>/atividades/<aid>/aviso: clientes do processo (nome, e-mail, telefone) e se o
+        escritório tem e-mail (Brevo/SMTP). POST {assunto, mensagem, clientes: [ids]}: envia a mensagem
+        por e-mail a cada cliente escolhido que tenha e-mail. O WhatsApp é aberto no navegador (wa.me)."""
+        atividade = next((a for a in self.gestao.listar_atividades(caso_id) if a["id"] == aid), None)
+        if atividade is None:
+            await _json(send, 404, _erro("Atividade não encontrada."))
+            return
+        caso = self.gestao.obter_caso(caso_id) if caso_id != _db.CASO_SEM_PROCESSO else None
+        ids = list(dict.fromkeys(filter(None, [(caso or {}).get("cliente_id"), *((caso or {}).get("clientes_adicionais") or [])])))
+        clientes = [c for c in (self.gestao.obter_cliente(i) for i in ids) if c]
+        metodo = scope.get("method")
+        if metodo == "GET":
+            await _json(send, 200, {
+                "clientes": [{"id": c["id"], "nome": c["nome"], "email": (c.get("email") or "").strip(),
+                              "telefone": (c.get("telefone") or "").strip()} for c in clientes],
+                "email_disponivel": _smtp_do_ambiente() is not None,
+                "processo": ((caso or {}).get("processos") or [None])[0],
+            })
+            return
+        if metodo != "POST":
+            await _responder(send, 405, b"Metodo nao permitido")
+            return
+        corpo = await _ler_corpo(receive)
+        try:
+            dados = json.loads((corpo or b"").decode("utf-8") or "{}")
+        except (ValueError, UnicodeDecodeError):
+            dados = None
+        if not isinstance(dados, dict):
+            await _json(send, 400, _erro("JSON inválido."))
+            return
+        mensagem = str(dados.get("mensagem") or "").strip()
+        assunto = " ".join(str(dados.get("assunto") or atividade["titulo"]).split())[:150]
+        escolhidos = {str(i) for i in dados.get("clientes") or []} if isinstance(dados.get("clientes"), list) else set()
+        if not mensagem or len(mensagem) > 4000:
+            await _json(send, 400, _erro("Escreva a mensagem (até 4.000 caracteres)."))
+            return
+        cfg = _smtp_do_ambiente()
+        if cfg is None:
+            await _json(send, 400, _erro("O envio de e-mail não está configurado no escritório (Integrações › Brevo ou SMTP)."))
+            return
+        alvos = [c for c in clientes if c["id"] in escolhidos and "@" in (c.get("email") or "")]
+        if not alvos:
+            await _json(send, 400, _erro("Escolha ao menos um cliente com e-mail cadastrado."))
+            return
+        html = emails_html.montar(assunto, [l for l in mensagem.split("\n") if l.strip()], rodape="Enviado pelo escritório via AstraJus.")
+        enviados, falhas = [], []
+        for c in alvos:
+            try:
+                await asyncio.to_thread(_enviar_email_simples, cfg, c["email"].strip(), assunto, mensagem, html)
+                enviados.append(c["nome"])
+            except Exception:
+                log.exception("Falha ao enviar aviso da atividade %s ao cliente %s", aid, c["id"])
+                falhas.append(c["nome"])
+        await _json(send, 200 if enviados else 502, {"enviados": enviados, "falhas": falhas,
+                                                   **({} if enviados else _erro("Não foi possível enviar o e-mail. Tente novamente."))})
 
     async def _checklist_da_atividade(self, scope, receive, send, caso_id: str, aid: int, item_id: int | None):
         """GET/POST /casos/<id>/atividades/<aid>/checklist,

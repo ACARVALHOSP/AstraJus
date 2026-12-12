@@ -40,7 +40,7 @@ import {
   type ViewPadrao,
   type ViewSalva,
 } from '../tabela'
-import AtividadeModal from './casos/AtividadeModal'
+import AtividadeModal, { SEM_PROCESSO } from './casos/AtividadeModal'
 import type { Atividade as AtividadeCaso } from './casos/AtividadesCaso'
 import './atividades/atividades.scss'
 import {
@@ -237,7 +237,7 @@ export default function Atividades() {
     })
   }
   const selecionadasLista = () => atividades.filter(a => selecionadas.has(chave(a)))
-  function abrirProcesso(a: Atividade) { irPara('casos', { id: a.caso_id, aba: 'atividades', atividadeId: a.id }) }
+  function abrirProcesso(a: Atividade) { if (a.caso_id === SEM_PROCESSO) { editar(a); return } irPara('casos', { id: a.caso_id, aba: 'atividades', atividadeId: a.id }) }
   function editar(a: Atividade) {
     setEditando({ casoId: a.caso_id, atividade: { ...a, id: String(a.id) } as unknown as AtividadeCaso })
   }
@@ -255,7 +255,7 @@ export default function Atividades() {
     const bloqueado = ocupado || lote
     const mudar = (status: string) => ({ texto: `Marcar como “${ROTULO_STATUS[status].toLowerCase()}”`, desabilitada: bloqueado || a.status === status, executar: () => atualizar([a], { status }, 'atualizadas') })
     return <AcoesTabela rotulo={a.titulo} acoes={[
-      { texto: 'Abrir processo', executar: () => abrirProcesso(a) },
+      ...(a.caso_id === SEM_PROCESSO ? [] : [{ texto: 'Abrir processo', executar: () => abrirProcesso(a) }]),
       { texto: 'Editar atividade', desabilitada: bloqueado, executar: () => editar(a) },
       ...(a.tipo === 'prazo' ? [{ texto: 'Gerar dossiê do prazo', desabilitada: bloqueado, executar: () => { void gerarDossie(cliente, a.id, avisar) } }] : []),
       ...(a.status === 'concluida' ? [] : [mudar('pendente'), mudar('em_andamento'), mudar('aguardando')]),
@@ -266,7 +266,7 @@ export default function Atividades() {
   const seloStatus = (a: Atividade) => <Badge color={COR_STATUS[a.status] ?? 'gray'} variant="soft" radius="full">{ROTULO_STATUS[a.status] ?? a.status}</Badge>
   const atrasada = (a: Atividade) => a.status !== 'concluida' && grupoDe(a, hoje) === 'atrasadas'
   const processoNumero = (a: Atividade) => formatarNumeroCNJ(a.caso.processos?.[0] ?? '')
-  const tituloProcesso = (a: Atividade) => formatarNomeExibicao(a.caso.titulo) || 'Processo sem título'
+  const tituloProcesso = (a: Atividade) => a.caso_id === SEM_PROCESSO ? 'Sem processo' : formatarNomeExibicao(a.caso.titulo) || 'Processo sem título'
 
   const viewsPadrao: ViewPadrao[] = [
     { id: 'atrasadas', rotulo: 'Atrasadas', contagem: situacao === 'abertas' ? contagem.atrasadas : undefined, alerta: true },
@@ -636,6 +636,7 @@ export default function Atividades() {
       <Dialog.Root open={dialogo === 'nova'} onOpenChange={v => { if (!v) setDialogo('') }}>
         <Dialog.Content maxWidth="480px">
           <Dialog.Title>Nova atividade: selecionar processo</Dialog.Title>
+          <Dialog.Description size="2" color="gray" mb="3">Escolha o processo ou crie uma atividade sem processo (ex.: reunião com novo cliente).</Dialog.Description>
           {processos.length ? (
             <div className="form-campo">
               <label className="form-campo-label" htmlFor="nova-processo">Processo</label>
@@ -644,6 +645,7 @@ export default function Atividades() {
           ) : <Carregamento tipo="texto" descricao="Carregando processos…" />}
           <Flex gap="3" mt="4" justify="end">
             <Dialog.Close><Button variant="soft" color="gray">Cancelar</Button></Dialog.Close>
+            <Button variant="soft" onClick={() => { setDialogo(''); setEditando({ casoId: SEM_PROCESSO, atividade: null }) }}>Sem processo</Button>
             <Button disabled={!processoNovo} onClick={() => { setDialogo(''); setEditando({ casoId: processoNovo, atividade: null }) }}>Continuar</Button>
           </Flex>
         </Dialog.Content>

@@ -35,6 +35,8 @@ from _util import _hash_token, origem_djen_legada
 
 
 _ORIGEM_NAO_INFORMADA = object()
+# caso_id das atividades sem processo (não existe em `casos`).
+CASO_SEM_PROCESSO = "sem-processo"
 
 
 class ConflitoAgenda(ValueError):
@@ -272,7 +274,7 @@ def _criar_schema(conexao: sqlite3.Connection) -> None:
 
             CREATE TABLE IF NOT EXISTS caso_atividades (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                caso_id TEXT NOT NULL REFERENCES casos(id),
+                caso_id TEXT NOT NULL,  -- CASO_SEM_PROCESSO para atividade avulsa; sem FK por isso
                 tipo TEXT NOT NULL DEFAULT 'tarefa',
                 titulo TEXT NOT NULL,
                 data TEXT,
@@ -477,6 +479,7 @@ def _criar_schema(conexao: sqlite3.Connection) -> None:
         _migrar_lancamentos_sem_processo(conexao)
         _migrar_remover_calendar_evento_id(conexao)
         _migrar_fk_publicacoes_capturadas(conexao)
+        _migrar_atividades_sem_processo(conexao)
         _migrar_processos_individuais(conexao)
         _migrar_impressao_publicacoes(conexao)
         # Conservar último vínculo conhecido quando publicação é desvinculada.
@@ -812,6 +815,31 @@ def _migrar_remover_calendar_evento_id(conexao: sqlite3.Connection) -> None:
         return
     with conexao:
         conexao.execute("ALTER TABLE casos DROP COLUMN calendar_evento_id")
+
+
+def _migrar_atividades_sem_processo(conexao: sqlite3.Connection) -> None:
+    """Atividades sem processo guardam caso_id = CASO_SEM_PROCESSO, que não existe em `casos`:
+    tira o REFERENCES casos(id) de caso_atividades.caso_id. ALTER TABLE não remove constraint,
+    então recria a tabela com as FKs desligadas (senão o DROP apagaria checklist e ciência em cascata)."""
+    if not any(fk[2] == "casos" for fk in conexao.execute("PRAGMA foreign_key_list(caso_atividades)")):
+        return  # já migrado ou banco novo
+    sql = conexao.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='caso_atividades'").fetchone()[0]
+    novo = re.sub(r"\s+REFERENCES\s+casos\s*\(\s*id\s*\)", "", sql, count=1)
+    novo = re.sub(r"^CREATE TABLE\s+\"?caso_atividades\"?", "CREATE TABLE caso_atividades_nova", novo)
+    indices = [s for (s,) in conexao.execute(
+        "SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name='caso_atividades' AND sql IS NOT NULL")]
+    conexao.commit()
+    conexao.execute("PRAGMA foreign_keys = OFF")
+    try:
+        with conexao:
+            conexao.execute(novo)
+            conexao.execute("INSERT INTO caso_atividades_nova SELECT * FROM caso_atividades")
+            conexao.execute("DROP TABLE caso_atividades")
+            conexao.execute("ALTER TABLE caso_atividades_nova RENAME TO caso_atividades")
+            for s in indices:
+                conexao.execute(s)
+    finally:
+        conexao.execute("PRAGMA foreign_keys = ON")
 
 
 def _migrar_fk_publicacoes_capturadas(conexao: sqlite3.Connection) -> None:
@@ -2050,9 +2078,10 @@ class RegistroClientesCasos:
         abertos = ",".join("?" * len(self._STATUS_ATIVIDADE_ABERTOS))
         with _abrir(self.caminho) as conexao:
             linhas = conexao.execute(
-                "SELECT a.id, a.caso_id, a.tipo, a.titulo, a.data, a.hora, a.responsavel, c.titulo, c.responsavel, "
+                "SELECT a.id, a.caso_id, a.tipo, a.titulo, a.data, a.hora, a.responsavel, "
+                "CASE WHEN c.id IS NULL THEN 'Sem processo' ELSE c.titulo END, c.responsavel, "
                 "ci.usuario, ci.confirmado_em, a.criado_em "
-                "FROM caso_atividades a JOIN casos c ON c.id = a.caso_id "
+                "FROM caso_atividades a LEFT JOIN casos c ON c.id = a.caso_id "
                 "LEFT JOIN atividade_ciencia ci ON ci.atividade_id = a.id AND ci.data_prazo = substr(a.data, 1, 10) "
                 f"WHERE a.tipo IN ('prazo', 'audiencia') AND a.status IN ({abertos}) AND a.data IS NOT NULL "
                 "AND substr(a.data, 1, 10) <= ? "
@@ -2138,7 +2167,7 @@ class RegistroClientesCasos:
         colunas = ", ".join(f"a.{c.strip()}" for c in self._COLUNAS_ATIVIDADE.split(","))
         with _abrir(self.caminho) as conexao:
             linhas = conexao.execute(
-                f"SELECT {colunas}, c.titulo, c.responsavel FROM caso_atividades a JOIN casos c ON c.id = a.caso_id "
+                f"SELECT {colunas}, c.titulo, c.responsavel FROM caso_atividades a LEFT JOIN casos c ON c.id = a.caso_id "
                 f"WHERE {' AND '.join(filtros)} ORDER BY {ordem} LIMIT ?",
                 (*valores, limite),
             ).fetchall()

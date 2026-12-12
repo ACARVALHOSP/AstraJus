@@ -8,9 +8,12 @@ import { useNomePessoa, useResponsaveis } from '../../api/consultas'
 import { enviarJson } from '../../api/rest'
 import type { Atividade } from './AtividadesCaso'
 import ChecklistAtividade from './ChecklistAtividade'
+import AvisoClienteAtividade from './AvisoClienteAtividade'
 import { confirmarSaida, useAlteracoesPendentes } from '../../AlteracoesPendentes'
 
 const SEM_RESPONSAVEIS: string[] = []
+/** caso_id das atividades sem processo (db.CASO_SEM_PROCESSO). */
+export const SEM_PROCESSO = 'sem-processo'
 const ROTULO_TIPO: Record<string, string> = { tarefa: 'Tarefa', prazo: 'Prazo', audiencia: 'Audiência', reuniao: 'Reunião', outro: 'Outro' }
 
 export default function AtividadeModal({
@@ -31,6 +34,8 @@ export default function AtividadeModal({
   const { data: responsaveis = SEM_RESPONSAVEIS } = useResponsaveis()
   const [salvando, setSalvando] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
+  // Reunião/audiência nova fica aberta depois de salva, para criar o Meet e avisar o cliente.
+  const [criada, setCriada] = useState<Atividade | null>(null)
 
   useEffect(() => {
     if (!open) return
@@ -41,12 +46,14 @@ export default function AtividadeModal({
     setResponsavel(atividade?.responsavel ?? '')
     setObservacoes(atividade?.observacoes ?? '')
     setErro(null)
+    setCriada(null)
   }, [open, atividade, dataInicial])
 
   const pendente = open && (titulo !== (atividade?.titulo ?? '') || tipo !== (atividade?.tipo ?? 'tarefa') || data !== (atividade?.data ?? dataInicial ?? '')
     || hora !== (atividade?.hora ?? '') || responsavel !== (atividade?.responsavel ?? '') || observacoes !== (atividade?.observacoes ?? ''))
   useAlteracoesPendentes(pendente)
-  const fechar = () => confirmarSaida(onClose)
+  const fechar = () => (criada ? onSalva() : confirmarSaida(onClose))
+  const atual = atividade ?? criada
 
   const opcoesResponsavel = [...new Set([...responsaveis, atividade?.responsavel].filter((v): v is string => Boolean(v)))]
 
@@ -59,7 +66,8 @@ export default function AtividadeModal({
       responsavel: responsavel || null, observacoes: observacoes.trim() || null,
     }
     try {
-      if (atividade) await enviarJson(cliente, `/casos/${casoId}/atividades/${atividade.id}`, corpo, 'PATCH')
+      if (atual) await enviarJson(cliente, `/casos/${casoId}/atividades/${atual.id}`, corpo, 'PATCH')
+      else if (tipo === 'reuniao' || tipo === 'audiencia') { setCriada(await enviarJson<Atividade>(cliente, `/casos/${casoId}/atividades`, corpo)); return }
       else await enviarJson(cliente, `/casos/${casoId}/atividades`, corpo)
       onSalva()
     } catch (e) {
@@ -72,7 +80,7 @@ export default function AtividadeModal({
   return (
     <Dialog.Root open={open} onOpenChange={(o) => !o && fechar()}>
       <Dialog.Content maxWidth="560px">
-        <Dialog.Title>{atividade ? 'Editar atividade' : 'Nova atividade'}</Dialog.Title>
+        <Dialog.Title>{atual ? 'Editar atividade' : 'Nova atividade'}</Dialog.Title>
         <Flex direction="column" gap="3">
           <div className="form-campo">
             <label className="form-campo-label" htmlFor="atividade-titulo">Título <span className="aj-obrigatorio" aria-hidden="true">*</span></label>
@@ -115,7 +123,8 @@ export default function AtividadeModal({
             <label className="form-campo-label" htmlFor="atividade-observacoes">Observações</label>
             <TextArea id="atividade-observacoes" rows={3} resize="vertical" placeholder="Ex.: juntar procuração e comprovante de endereço" value={observacoes} onChange={(e) => setObservacoes(e.target.value)} />
           </div>
-          {atividade && <ChecklistAtividade casoId={casoId} atividadeId={atividade.id} />}
+          {atual && <ChecklistAtividade casoId={casoId} atividadeId={atual.id} />}
+          {atual && (atual.tipo === 'reuniao' || atual.tipo === 'audiencia') && <AvisoClienteAtividade key={atual.id} casoId={casoId} atividade={atual} />}
           {erro && (
             <Callout.Root color="red" size="1">
               <Callout.Icon><AlertTriangle size={14} /></Callout.Icon>
@@ -124,7 +133,7 @@ export default function AtividadeModal({
           )}
         </Flex>
         <Flex gap="3" mt="4" justify="end">
-          <Button variant="soft" color="gray" onClick={fechar}>Cancelar</Button>
+          <Button variant="soft" color="gray" onClick={fechar}>{criada ? 'Fechar' : 'Cancelar'}</Button>
           <Button onClick={salvar} loading={salvando}>Salvar</Button>
         </Flex>
       </Dialog.Content>
