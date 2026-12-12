@@ -115,6 +115,9 @@ DJEN_TIMEOUT_S = 30.0
 DJEN_TENTATIVAS = 2  # 1 tentativa inicial + 1 retry para falhas transitórias
 DJEN_BACKOFF_S = 2.0
 DJEN_STATUS_TRANSITORIOS = {500, 502, 503, 504}
+# O DJEN limita ~20 requisições/min por IP (X-RateLimit-Limit): no 429 espera a janela reabrir e repete.
+DJEN_ESPERAS_429 = 3
+DJEN_ESPERA_429_S = 60.0
 
 CERTIDAO_DIR = Path(tempfile.gettempdir()) / "cnj-processual" / "certidoes"
 CERTIDAO_RETENCAO_DIAS = 7
@@ -1396,6 +1399,7 @@ async def consultar_publicacoes_djen(
       "123456-A"). A busca pode não encontrar tudo; não há tentativa automática com sufixos
       nesta versão.
     - Falhas transitórias (timeout, 500, 502, 503, 504) são repetidas uma vez antes de virar erro.
+    - HTTP 429 (limite de ~20 consultas/min): espera até 1 min e repete, no máximo 3 vezes.
     - Se a API responder HTTP 403, o IP de saída está fora do Brasil (geo-bloqueio).
     """
     try:
@@ -1494,6 +1498,11 @@ async def _djen_get_com_retry(url: str, params: dict | None = None):
         for tentativa in range(1, DJEN_TENTATIVAS + 1):
             try:
                 resp = await cliente.get(url, params=params)
+                for _ in range(DJEN_ESPERAS_429):
+                    if resp.status_code != 429:
+                        break
+                    await asyncio.sleep(_espera_429(resp))
+                    resp = await cliente.get(url, params=params)
             except httpx.TimeoutException:
                 ultimo_problema = f"timeout após {DJEN_TIMEOUT_S:.0f}s"
             except httpx.HTTPError as exc:
@@ -1502,6 +1511,9 @@ async def _djen_get_com_retry(url: str, params: dict | None = None):
                 if resp.status_code == 403:
                     _CIRCUIT_DJEN.registrar_sucesso()  # API respondeu; geo-bloqueio não é falha da API
                     return _erro(_mensagem_geobloqueio())
+                if resp.status_code == 429:
+                    _CIRCUIT_DJEN.registrar_sucesso()  # API no ar, só limitando o ritmo
+                    return _erro("O DJEN limitou as consultas (HTTP 429). Tente novamente em alguns minutos.")
                 if resp.status_code in DJEN_STATUS_TRANSITORIOS:
                     ultimo_problema = f"HTTP {resp.status_code}"
                 elif resp.status_code >= 400:
@@ -1517,6 +1529,14 @@ async def _djen_get_com_retry(url: str, params: dict | None = None):
 
     _CIRCUIT_DJEN.registrar_falha()
     return _erro(f"Falha ao consultar o DJEN após {DJEN_TENTATIVAS} tentativas ({ultimo_problema}).")
+
+
+def _espera_429(resp) -> float:
+    try:
+        retry_after = float(resp.headers.get("Retry-After") or DJEN_ESPERA_429_S)
+    except ValueError:  # Retry-After em formato de data
+        retry_after = DJEN_ESPERA_429_S
+    return max(0.0, min(DJEN_ESPERA_429_S, retry_after))
 
 
 def _mensagem_geobloqueio() -> str:
@@ -2709,14 +2729,17 @@ async def _coletar_paginas_djen(params, receber):
     return None, _erro('Limite de 1000 páginas atingido. Captura parcial; checkpoint preservado.')
 
 
-def _parametros_coleta(criterio, estado, agora_dt, tamanho):
+def _parametros_coleta(criterio, estado, agora_dt, tamanho, historico_completo=False):
     params = {k: v for k, v in {
         'numeroProcesso': criterio.get('numero_processo'), 'siglaTribunal': criterio.get('sigla_tribunal'),
         'numeroOab': criterio.get('numero_oab'), 'ufOab': criterio.get('uf_oab'),
         'itensPorPagina': tamanho,
     }.items() if v is not None}
-    # Primeira coleta busca os últimos 90 dias (retroativo); próximas coletas sobrepõem dois dias.
-    if estado.get('checkpoint') and estado.get('ultima_reconciliacao') and (monitoramento_runtime.utc(agora_dt) - monitoramento_runtime.utc(estado['ultima_reconciliacao'])).days < 7:
+    # Coleta incremental: depois da primeira, só busca desde o último sucesso (sobrepondo dois dias).
+    # A primeira por OAB (historico_completo) traz todo o histórico; a por processo, os últimos 90 dias.
+    if historico_completo and not estado.get('historico_completo'):
+        pass
+    elif estado.get('checkpoint'):
         params['dataDisponibilizacaoInicio'] = (monitoramento_runtime.utc(estado['checkpoint']) - timedelta(days=2)).date().isoformat()
     else:
         params['dataDisponibilizacaoInicio'] = (monitoramento_runtime.utc(agora_dt) - timedelta(days=MONITORAMENTO_RETROATIVO_DIAS)).date().isoformat()
@@ -2812,8 +2835,6 @@ async def _verificar_um_monitoramento(
         return False
     _FALHAS_MONITORAMENTO.pop(id_monitoramento, None)
     _PROXIMA_TENTATIVA_MONITORAMENTO.pop(id_monitoramento, None)
-    if 'dataDisponibilizacaoInicio' not in params:
-        repo.marcar(chave, ultima_reconciliacao=agora_dt.isoformat())
     repo.marcar(chave, **resumo, estado='concluida', erro=None, tentar_apos=0, falhas=0,
                 ultimo_sucesso=agora_dt.isoformat(), checkpoint=agora_dt.isoformat(),
                 proxima_execucao=(agora_dt + timedelta(hours=6)).isoformat())
@@ -2883,16 +2904,14 @@ async def _capturar_um_monitoramento_oab(
     estado = repo.estado(chave)
     if estado.get('ultimo_sucesso') and monitoramento_runtime.utc(estado['ultimo_sucesso']) + timedelta(hours=24) > agora_dt:
         return True
-    params = _parametros_coleta(criterio, estado, agora_dt, 50)
+    params = _parametros_coleta(criterio, estado, agora_dt, 100, historico_completo=True)
     repo.marcar(chave, ultima_tentativa=agora_dt.isoformat(), estado='executando')
     resumo, erro = await _coletar_paginas_djen(params, lambda itens: _registrar_itens_capturados(
         itens, id_monitoramento, criterio.get('nome'), publicacoes, gestao, lambda: agora_dt, usuario))
     if erro:
         repo.marcar(chave, estado='parcial', erro=erro.get('mensagem'))
         return False
-    if 'dataDisponibilizacaoInicio' not in params:
-        repo.marcar(chave, ultima_reconciliacao=agora_dt.isoformat())
-    repo.marcar(chave, **resumo, estado='concluida', erro=None, checkpoint=agora_dt.isoformat(),
+    repo.marcar(chave, **resumo, estado='concluida', erro=None, historico_completo=True, checkpoint=agora_dt.isoformat(),
                 ultimo_sucesso=agora_dt.isoformat(), proxima_execucao=(agora_dt + timedelta(hours=24)).isoformat())
     return True
 
