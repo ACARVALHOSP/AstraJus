@@ -3,7 +3,7 @@ import { Badge, Button, Card, Flex, Heading, Text } from '@radix-ui/themes'
 import { useCliente } from '../../api/ClienteContext'
 import { ErroMCP } from '../../api/mcpClient'
 import TextoFormatado from '../../TextoFormatado'
-import { formatarDataSimples } from '../../utils/formatadores'
+import { formatarDataSimples, formatarNomeExibicao } from '../../utils/formatadores'
 
 export type Destinatario = { nome?: string; polo?: string }
 export type Advogado = { nome?: string; numero_oab?: string; uf_oab?: string }
@@ -81,7 +81,7 @@ export default function CartaoPublicacao({ item }: { item: ItemPublicacao }) {
           {item.tipoComunicacao && <Badge color="teal">{item.tipoComunicacao}</Badge>}
           {item.tipoDocumento && <Badge color="gray">{item.tipoDocumento}</Badge>}
         </Flex>
-        <Heading as="h3" size="3">{item.nomeClasse ?? 'Classe não informada'}</Heading>
+        <Heading as="h3" size="3">{formatarNomeExibicao(item.nomeClasse) || 'Classe não informada'}</Heading>
         <Text as="p" size="2">Processo: {item.numeroprocessocommascara ?? 'não informado'}</Text>
         <Text as="p" size="2">
           {item.nomeOrgao ?? 'Órgão não informado'} · disponibilizado em {formatarDataSimples(item.data_disponibilizacao)}

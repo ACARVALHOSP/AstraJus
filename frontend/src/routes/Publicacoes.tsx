@@ -11,7 +11,7 @@ import { useNavegacao } from '../api/NavegacaoContext'
 import { ErroMCP } from '../api/mcpClient'
 import { TRIBUNAIS } from '../api/tribunais'
 import { interpretarConsulta } from '../utils/consultaDjen'
-import { formatarDataSimples, formatarNumeroCNJ } from '../utils/formatadores'
+import { formatarDataSimples, formatarNomeExibicao, formatarNumeroCNJ } from '../utils/formatadores'
 import { adicionarHistorico } from '../utils/listasRapidas'
 import { TabelaDados, type ColunaMeta, type ColunaTabela } from '../tabela'
 import CartaoPublicacao, { type ItemPublicacao } from './publicacoes/CartaoPublicacao'
@@ -276,7 +276,7 @@ function TabelaPublicacoes({ itens }: { itens: ItemPublicacao[] }) {
     },
     { id: 'tribunal', header: 'Tribunal', cell: ({ row }) => row.original.item.siglaTribunal ?? '?' },
     { id: 'tipo', header: 'Tipo', cell: ({ row }) => <TextoTabela texto={row.original.item.tipoComunicacao ?? '—'} /> },
-    { id: 'classe', header: 'Classe', cell: ({ row }) => <TextoTabela texto={row.original.item.nomeClasse ?? 'Classe não informada'} /> },
+    { id: 'classe', header: 'Classe', cell: ({ row }) => <TextoTabela texto={formatarNomeExibicao(row.original.item.nomeClasse) || 'Classe não informada'} /> },
     { id: 'processo', header: 'Processo', meta: { numerica: true } satisfies ColunaMeta, cell: ({ row }) => <span className="aj-cnj">{row.original.item.numeroprocessocommascara ?? 'não informado'}</span> },
     { id: 'data', header: 'Disponibilizado em', meta: { numerica: true } satisfies ColunaMeta, cell: ({ row }) => formatarDataSimples(row.original.item.data_disponibilizacao) || '—' },
   ]

@@ -145,7 +145,7 @@ export default function Agenda() {
     if (!comData.length) { avisar({ tipo: 'info', texto: 'Não há atividades neste período para exportar.' }); return }
     const ics = gerarIcs(comData.map(a => ({
       id: `${a.caso_id}-${a.id}`, titulo: a.titulo, data: a.data!, hora: a.hora, tipo: ROTULO_TIPO[a.tipo] ?? a.tipo,
-      descricao: [a.caso?.titulo, a.responsavel && `Responsável: ${nomePessoa(a.responsavel)}`, observacoesLegiveis(a.observacoes)].filter(Boolean).join('\n'),
+      descricao: [formatarNomeExibicao(a.caso?.titulo), a.responsavel && `Responsável: ${nomePessoa(a.responsavel)}`, observacoesLegiveis(a.observacoes)].filter(Boolean).join('\n'),
     })))
     const link = document.createElement('a')
     link.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar;charset=utf-8' }))
@@ -178,7 +178,7 @@ export default function Agenda() {
       onDragEnd={() => { setArrastando(null); setSobre(null) }}
       className={`aj-ag-chip aj-ag-chip--${COR_TIPO[a.tipo] ?? 'gray'}${a.status === 'concluida' ? ' aj-ag-chip--feita' : ''}`}
       onClick={(e) => { e.stopPropagation(); abrir(a) }}
-      title={`${ROTULO_TIPO[a.tipo] ?? a.tipo}: ${a.titulo}${a.caso?.titulo ? ` — ${a.caso.titulo}` : ''}`}>
+      title={`${ROTULO_TIPO[a.tipo] ?? a.tipo}: ${a.titulo}${a.caso?.titulo ? ` — ${formatarNomeExibicao(a.caso.titulo)}` : ''}`}>
       {hora(a) && <b>{hora(a)}</b>} {a.titulo}
     </button>
   )

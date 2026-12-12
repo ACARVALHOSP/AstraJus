@@ -71,7 +71,7 @@ export function dataCapturaCurta(p: PublicacaoOab): string {
 /** Colunas opcionais da tabela (as fixas são Divulgado, Processo, Partes, Tipo e Situação). */
 export type ColunaOpcional = { key: string; header: string; valor: (p: PublicacaoOab) => string }
 export const COLUNAS_OPCIONAIS: ColunaOpcional[] = [
-  { key: 'classe', header: 'Classe', valor: p => p.dados?.nomeClasse || '—' },
+  { key: 'classe', header: 'Classe', valor: p => formatarNomeExibicao(p.dados?.nomeClasse) || '—' },
   { key: 'advogados', header: 'Advogados', valor: p => advogadosPublicacao(p) || '—' },
   { key: 'referencia', header: 'Referência', valor: p => formatarNomeExibicao(p.nome_pesquisado) || '—' },
 ]

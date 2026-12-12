@@ -10,7 +10,7 @@ import { useCliente } from '../../api/ClienteContext'
 import { ErroMCP } from '../../api/mcpClient'
 import { useNomePessoa, useResponsaveis } from '../../api/consultas'
 import { buscarJson, enviarJson } from '../../api/rest'
-import { formatarNumeroCNJ, formatarReais } from '../../utils/formatadores'
+import { formatarNomeExibicao, formatarNumeroCNJ, formatarReais } from '../../utils/formatadores'
 import type { Caso } from './ListaCasos'
 import CapaProcesso from './CapaProcesso'
 import type { PoloCliente } from '../../utils/polos'
@@ -422,7 +422,7 @@ export default function CadastroCaso({
         <AlertDialog.Content maxWidth="400px">
           <AlertDialog.Title>Excluir processo</AlertDialog.Title>
           <AlertDialog.Description>
-            Excluir o processo "{caso?.titulo || '(sem título)'}"? Essa ação não pode ser desfeita.
+            Excluir o processo "{formatarNomeExibicao(caso?.titulo) || '(sem título)'}"? Essa ação não pode ser desfeita.
           </AlertDialog.Description>
           <Flex gap="3" mt="4" justify="end">
             <AlertDialog.Cancel>

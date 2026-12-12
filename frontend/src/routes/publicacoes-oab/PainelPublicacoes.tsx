@@ -392,7 +392,7 @@ export default function PainelPublicacoes({ Captura, abas }: { Captura: Componen
     return (
       <div className="oab-detalhes">
         <dl className="oab-detalhes-grade">
-          <div><dt>Classe</dt><dd>{p.dados?.nomeClasse || '—'}</dd></div>
+          <div><dt>Classe</dt><dd>{formatarNomeExibicao(p.dados?.nomeClasse) || '—'}</dd></div>
           <div><dt>Advogados intimados</dt><dd>{advogadosPublicacao(p) || '—'}</dd></div>
           <div><dt>Referência pesquisada</dt><dd>{formatarNomeExibicao(p.nome_pesquisado) || '—'}</dd></div>
           <div><dt>Capturado em</dt><dd>{dataCaptura(p)}</dd></div>
