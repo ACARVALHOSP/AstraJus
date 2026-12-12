@@ -19,6 +19,7 @@ arquivos: [monitoramento_runtime.py, triagem.py, autocadastro.py, polos.py, db.p
 - Autocadastro nunca cria cliente nem mexe em processo existente; rascunho fica fora de listas, buscas e alertas.
 - Triagem só **sugere**: nada é criado, tratado ou escondido por ela; o texto vai anonimizado (`anonimizar`).
 - Vincular publicação a processo não a marca como tratada.
+- Coleta incremental: a primeira captura por OAB traz todo o histórico (`historico_completo` no estado `:oab`); depois só desde o checkpoint − 2 dias. O DJEN limita ~20 req/min por IP: no 429 o cliente espera e repete.
 
 **Armadilhas:** SMTP não garante "exatamente uma vez": queda entre envio e commit pode repetir e-mail.
 

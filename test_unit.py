@@ -41,6 +41,7 @@ class _Simulado:
             mock.patch.object(server, "DATAJUD_BACKOFF_JITTER", 0.0),
             mock.patch.object(server, "DATAJUD_INTERVALO_S", 0.0),
             mock.patch.object(server, "DJEN_BACKOFF_S", 0),
+            mock.patch.object(server, "DJEN_ESPERA_429_S", 0),
             mock.patch.object(server, "_CIRCUIT_DATAJUD", server.CircuitBreaker("DataJud")),
         ]
         for p in self._patches:
@@ -311,6 +312,17 @@ class DjenTest(_Simulado, unittest.TestCase):
         r = self.consultar(numero_oab="1")
         self.assertTrue(r["erro"])
         self.assertEqual(len(self.chamadas), server.DJEN_TENTATIVAS)
+
+    def test_429_espera_e_repete(self):
+        self.responder(httpx.Response(429, headers={"Retry-After": "30"}), _json(200, DJEN_OK))
+        self.assertEqual(self.consultar(numero_oab="1")["total"], 1)
+        self.assertEqual(len(self.chamadas), 2)
+
+    def test_429_persistente_vira_erro_claro(self):
+        self.responder(*[httpx.Response(429, text="<html>")] * (server.DJEN_ESPERAS_429 + 1))
+        r = self.consultar(numero_oab="1")
+        self.assertIn("limitou as consultas", r["mensagem"])
+        self.assertEqual(len(self.chamadas), server.DJEN_ESPERAS_429 + 1)
 
     def test_404_nao_e_repetido(self):
         self.responder(httpx.Response(404, text="nada"))

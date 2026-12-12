@@ -105,15 +105,19 @@ class MonitoramentoConfiavelTest(unittest.TestCase):
             asyncio.run(server._capturar_um_monitoramento_oab(self.mid, self.mon['criterio'], self.publicacoes, self.gestao, lambda: self.agora))
             self.assertEqual(self.repo.estado(self.mid + ':oab')['paginas'], 2)
 
-    def test_criterio_composto_preservado_e_reconciliacao_semanal(self):
+    def test_coleta_incremental_e_historico_completo_por_oab(self):
         c = {'numero_processo': '10063142720238260005', 'numero_oab': '123', 'uf_oab': 'SP'}
-        estado = {'checkpoint': self.agora.isoformat(), 'ultima_reconciliacao': self.agora.isoformat()}
-        p = server._parametros_coleta(c, estado, self.agora + timedelta(days=1), 50)
+        estado = {'checkpoint': self.agora.isoformat()}
+        p = server._parametros_coleta(c, estado, self.agora + timedelta(days=30), 50)
         self.assertEqual(p['numeroProcesso'], c['numero_processo'])
         self.assertEqual(p['dataDisponibilizacaoInicio'], '2026-10-28')
-        p_sem_checkpoint_recente = server._parametros_coleta(c, estado, self.agora + timedelta(days=8), 50)
-        self.assertEqual(p_sem_checkpoint_recente['dataDisponibilizacaoInicio'],
-                          (self.agora + timedelta(days=8) - timedelta(days=server.MONITORAMENTO_RETROATIVO_DIAS)).date().isoformat())
+        primeira = server._parametros_coleta(c, {}, self.agora, 50)
+        self.assertEqual(primeira['dataDisponibilizacaoInicio'],
+                         (self.agora - timedelta(days=server.MONITORAMENTO_RETROATIVO_DIAS)).date().isoformat())
+        # OAB: sem histórico completo ainda (mesmo com checkpoint antigo de 90 dias) busca tudo; depois, incremental.
+        self.assertNotIn('dataDisponibilizacaoInicio', server._parametros_coleta(c, estado, self.agora, 100, historico_completo=True))
+        p_oab = server._parametros_coleta(c, {**estado, 'historico_completo': True}, self.agora + timedelta(days=1), 100, historico_completo=True)
+        self.assertEqual(p_oab['dataDisponibilizacaoInicio'], '2026-10-28')
 
     def test_hash_ausente_e_pagina_repetida_nao_confirmam_completude(self):
         for resposta in ({'count': 1, 'items': [{}]}, {'count': 2, 'items': [{'hash': 'repetido'}]}):
