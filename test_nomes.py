@@ -30,6 +30,17 @@ class RegraTest(unittest.TestCase):
         self.assertFalse(nomes.precisa_normalizar("123"))
         self.assertIsNone(nomes.normalizar(None))
 
+    def test_tira_cpf_cnpj_grudado_no_nome(self):
+        n = nomes.normalizar  # dados fictícios
+        self.assertEqual(n("12.345.678 JOANA DE SOUZA LIMA"), "Joana de Souza Lima")
+        self.assertEqual(n("12.345.678 Joana Lima"), "Joana Lima")                      # caixa mista: só sai o documento
+        self.assertEqual(n("CARLA DE MELO 12345678909"), "Carla de Melo")
+        self.assertEqual(n("12.345.678 JOANA LIMA / PEDRO X CARLA DE MELO 123.456.789-09 / ACME LTDA"),
+                         "Joana Lima / Pedro X Carla de Melo / Acme Ltda")
+        self.assertEqual(n("Rua 25 de Março 1234"), "Rua 25 de Março 1234")             # números comuns ficam
+        self.assertEqual(n("12.345.678"), "12.345.678")                                 # só documento: não apaga
+        self.assertEqual(n(n("12.345.678 ANA")), "Ana")                                  # idempotente
+
     def test_excecoes_valem_para_uma_ou_varias_palavras(self):
         self.assertEqual(nomes.normalizar("IFOOD AGENCIA LTDA", ["iFood"]), "iFood Agencia Ltda")
         self.assertEqual(nomes.normalizar("XP INVESTIMENTOS S/A", ["XP Investimentos"]), "XP Investimentos S/A")

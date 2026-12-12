@@ -27,7 +27,7 @@ Módulos Python da raiz: 1ª linha da docstring · nº de linhas.
 - [integracoes.py](../integracoes.py) (506) — Configurações de serviços cifradas, versionadas e auditadas em SQLite. · teste: [test_integracoes.py](../test_integracoes.py)
 - [integracoes_http.py](../integracoes_http.py) (260) — Rotas administrativas de integrações; segredos nunca retornam ao navegador.
 - [monitoramento_runtime.py](../monitoramento_runtime.py) (172) — Coleta e entregas duráveis. Datas legadas sem fuso são interpretadas como UTC.
-- [nomes.py](../nomes.py) (170) — Normalização de nomes (clientes e títulos de processo) e saneamento em lote com desfazer. · teste: [test_nomes.py](../test_nomes.py)
+- [nomes.py](../nomes.py) (186) — Normalização de nomes (clientes e títulos de processo) e saneamento em lote com desfazer. · teste: [test_nomes.py](../test_nomes.py)
 - [notificacoes.py](../notificacoes.py) (408) — Outbox e feed individual. Eventos guardam referências, nunca inteiro teor ou tokens. · teste: [test_notificacoes.py](../test_notificacoes.py)
 - [polos.py](../polos.py) (99) — Quem é "nosso cliente" numa parte de processo ou publicação, e em que polo ele está. · teste: [test_polos.py](../test_polos.py)
 - [prazos_contraprova.py](../prazos_contraprova.py) (227) — Contraprova de prazo: recalcula, por uma segunda implementação, o prazo que a tela de prazos lançou. · teste: [test_prazos_contraprova.py](../test_prazos_contraprova.py)
