@@ -9,7 +9,7 @@ import { useCliente } from '../../api/ClienteContext'
 import { ErroMCP } from '../../api/mcpClient'
 import { useCasos, useClientes } from '../../api/consultas'
 import { enviarJson } from '../../api/rest'
-import { formatarNomeExibicao } from '../../utils/formatadores'
+import { formatarNomeExibicao, tituloProcesso } from '../../utils/formatadores'
 import { calcularValoresParcelas, somarMeses, valorLancamentoEmReais } from '../../utils/parcelas'
 
 type ClienteBusca = { id: string; nome: string; cpf_cnpj?: string }
@@ -328,7 +328,7 @@ export default function NovoLancamentoModal({ open, onClose, onSalvo, predefinid
                         checked={casosSelecionados.has(caso.id)}
                         onCheckedChange={(checked) => alternarCaso(caso.id, Boolean(checked))}
                       />
-                      {formatarNomeExibicao(caso.titulo || 'Sem título')}
+                      {tituloProcesso(caso.titulo || 'Sem título')}
                     </Flex>
                   </Text>
                 ))}

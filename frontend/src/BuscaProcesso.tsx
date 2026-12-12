@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Button, Flex, Text, TextField } from '@radix-ui/themes'
 import { Search } from 'lucide-react'
-import { formatarNomeExibicao, formatarNumeroCNJ } from './utils/formatadores'
+import { formatarNumeroCNJ, tituloProcesso } from './utils/formatadores'
 
 type CasoOpcao = { id: string; titulo?: string | null; processos?: string[] }
 const semAcento = (v: string) => v.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
@@ -23,7 +23,7 @@ export default function BuscaProcesso({ casos, valor, onChange, id }: {
   if (escolhido) {
     return (
       <Flex align="center" justify="between" gap="3" className="aj-busca-escolhido">
-        <Text size="2" weight="medium">{formatarNomeExibicao(escolhido.titulo || '(sem título)')}</Text>
+        <Text size="2" weight="medium">{tituloProcesso(escolhido.titulo || '(sem título)')}</Text>
         <Button type="button" variant="ghost" size="1" onClick={() => { onChange(''); setTexto('') }}>Trocar</Button>
       </Flex>
     )
@@ -37,7 +37,7 @@ export default function BuscaProcesso({ casos, valor, onChange, id }: {
         <Flex direction="column" gap="1" className="busca-resultados" role="listbox" aria-label="Processos encontrados">
           {resultados.map(c => (
             <button key={c.id} type="button" role="option" aria-selected={false} className="aj-busca-item" onClick={() => onChange(c.id)}>
-              {formatarNomeExibicao(c.titulo || '(sem título)')}
+              {tituloProcesso(c.titulo || '(sem título)')}
               {c.processos?.[0] && <Text size="1" color="gray"> · {formatarNumeroCNJ(c.processos[0])}</Text>}
             </button>
           ))}

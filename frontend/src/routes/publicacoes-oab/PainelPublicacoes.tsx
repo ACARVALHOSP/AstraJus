@@ -14,7 +14,7 @@ import { useNomePessoa, useResponsaveis } from '../../api/consultas'
 import { buscarJson, enviarJson } from '../../api/rest'
 import { useNavegacao } from '../../api/NavegacaoContext'
 import { useFiltrosUrl } from '../../api/useFiltrosUrl'
-import { formatarNomeExibicao, formatarNumeroCNJ } from '../../utils/formatadores'
+import { formatarNomeExibicao, formatarNumeroCNJ, resumirPartes, tituloProcesso } from '../../utils/formatadores'
 import { useEstreita } from '../../utils/useEstreita'
 import {
   BarraLoteFlutuante,
@@ -485,7 +485,7 @@ export default function PainelPublicacoes({ Captura, abas }: { Captura: Componen
             title={`Polo ativo: ${ativo.join(' / ')}`}
           >
             <span className="oab-polo-rotulo">Ativo:</span>
-            {ativo.join(' / ')}
+            {resumirPartes(ativo, clientes.map(c => formatarNomeExibicao(c.nome)))}
             {clienteNoAtivo && seloInline('Ativo')}
           </div>
         )}
@@ -495,7 +495,7 @@ export default function PainelPublicacoes({ Captura, abas }: { Captura: Componen
             title={`Polo passivo: ${passivo.join(' / ')}`}
           >
             <span className="oab-polo-rotulo">Passivo:</span>
-            {passivo.join(' / ')}
+            {resumirPartes(passivo, clientes.map(c => formatarNomeExibicao(c.nome)))}
             {clienteNoPassivo && seloInline('Passivo')}
           </div>
         )}
@@ -1171,7 +1171,7 @@ function VincularProcessoLote({ hashes, onClose, onConcluido }: { hashes: string
               <Select.Root value={escolhido} disabled={salvando} onValueChange={setEscolhido}>
                 <Select.Trigger id="vlote-processo" style={{ width: '100%' }} />
                 <Select.Content>
-                  {casos.map(c => <Select.Item key={c.id} value={c.id}>{`${formatarNomeExibicao(c.titulo) || c.id} · ${(c.processos ?? []).map(formatarNumeroCNJ).join(', ')}`}</Select.Item>)}
+                  {casos.map(c => <Select.Item key={c.id} value={c.id}>{`${tituloProcesso(c.titulo) || c.id} · ${(c.processos ?? []).map(formatarNumeroCNJ).join(', ')}`}</Select.Item>)}
                 </Select.Content>
               </Select.Root>
             </div>

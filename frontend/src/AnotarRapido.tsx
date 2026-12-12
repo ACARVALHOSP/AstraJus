@@ -8,7 +8,7 @@ import { useCasos, useClientes } from './api/consultas'
 import { ErroMCP } from './api/mcpClient'
 import { enviarJson } from './api/rest'
 import { interpretar, type TipoAnotacao } from './utils/anotarRapido'
-import { formatarNomeExibicao } from './utils/formatadores'
+import { formatarNomeExibicao, tituloProcesso } from './utils/formatadores'
 
 type CasoLista = { id: string; titulo?: string | null; cliente_id?: string | null; processos?: string[] }
 type Caso = { id: string; titulo?: string | null; cliente?: string | null; processos?: string[] }
@@ -74,7 +74,7 @@ export default function AnotarRapido() {
       await enviarJson(cliente, `/casos/${encodeURIComponent(casoId)}/atividades`, {
         tipo, titulo: titulo.trim(), data: data || null, hora: hora || null, responsavel: null, observacoes: null,
       })
-      avisar({ tipo: 'sucesso', texto: `Atividade criada${caso?.titulo ? ` em “${formatarNomeExibicao(caso.titulo)}”` : ''}.` })
+      avisar({ tipo: 'sucesso', texto: `Atividade criada${caso?.titulo ? ` em “${tituloProcesso(caso.titulo)}”` : ''}.` })
       fechar()
     } catch (e) {
       setErro(e instanceof ErroMCP ? e.message : 'Não foi possível salvar. Tente de novo.')
@@ -133,7 +133,7 @@ export default function AnotarRapido() {
                   <Select.Content>
                     {(candidatos.length ? candidatos : casos).map(c => (
                       <Select.Item key={c.id} value={c.id}>
-                        {formatarNomeExibicao(c.titulo || 'Sem título')}{c.cliente ? ` · ${formatarNomeExibicao(c.cliente)}` : ''}
+                        {tituloProcesso(c.titulo || 'Sem título')}{c.cliente ? ` · ${formatarNomeExibicao(c.cliente)}` : ''}
                       </Select.Item>
                     ))}
                   </Select.Content>

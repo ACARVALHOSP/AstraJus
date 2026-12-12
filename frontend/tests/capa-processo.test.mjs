@@ -45,14 +45,9 @@ test('grau e abreviação do nome do processo', () => {
   assert.equal(rotuloGrau('OUTRO'), 'OUTRO')
   assert.equal(rotuloGrau(''), '')
 
-  assert.deepEqual(abreviarNomeProcesso('A / B x C'), {
-    curto: 'A e outros x C',
-    completo: 'A / B x C',
-  })
-  assert.deepEqual(abreviarNomeProcesso('A x B / C / D'), {
-    curto: 'A x B e outros',
-    completo: 'A x B / C / D',
-  })
+  // Regra das partes: até 2 por polo aparecem; acima disso, "e mais N".
+  assert.deepEqual(abreviarNomeProcesso('Ana / Beto x Caio'), { curto: 'Ana / Beto x Caio', completo: 'Ana / Beto x Caio' })
+  assert.deepEqual(abreviarNomeProcesso('Ana x Beto / Caio / Davi'), { curto: 'Ana x Beto e mais 2', completo: 'Ana x Beto / Caio / Davi' })
 })
 
 test('máscara e leitura de valor monetário', () => {
@@ -87,4 +82,14 @@ test('sugerirFase: classe, grau e movimentações; sem pista, nada', async () =>
   assert.equal(t.fase, 'Cumprimento de sentença')
   assert.match(t.motivo, /02\/10\/2026/)
   assert.equal(sugerirFase({}), null)
+})
+
+test('regra das partes: resumirPartes e tituloProcesso', async () => {
+  const { resumirPartes, tituloProcesso } = await import('../src/utils/formatadores.ts')
+  assert.equal(resumirPartes(['Ana', 'Beto']), 'Ana / Beto')
+  assert.equal(resumirPartes(['Ana', 'Beto', 'Carla']), 'Ana e mais 2')
+  assert.equal(resumirPartes(['Ana', 'Beto', 'Cárla'], ['CARLA']), 'Cárla e mais 2') // o cliente fica à vista
+  assert.equal(tituloProcesso('ADELMO / ANA / BETO X SUPERMERCADO CUCA LTDA'), 'Adelmo e mais 2 x Supermercado Cuca Ltda')
+  assert.equal(tituloProcesso('ROBERTA DE FáTIMA X Parte Passiva'), 'Roberta de Fátima x Parte Passiva')
+  assert.equal(tituloProcesso(null), '')
 })

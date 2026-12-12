@@ -13,7 +13,7 @@ import { useCliente } from '../../api/ClienteContext'
 import { useCasos, useClientes, useNomePessoa } from '../../api/consultas'
 import { ErroMCP } from '../../api/mcpClient'
 import { buscarJson, enviarJson } from '../../api/rest'
-import { formatarDataSimples, formatarMoeda, formatarNomeExibicao, hojeIso } from '../../utils/formatadores'
+import { formatarDataSimples, formatarMoeda, formatarNomeExibicao, hojeIso, tituloProcesso } from '../../utils/formatadores'
 import { TabelaDados, type ColunaMeta, type ColunaTabela } from '../../tabela'
 import {
   COR_SITUACAO_CONTRATO, ROTULO_SITUACAO_CONTRATO, situacaoParcela,
@@ -71,7 +71,7 @@ export default function Contratos({ abas, novo, onNovoConsumido }: {
   const nomeCliente = (id?: string | null) => formatarNomeExibicao(clientes.find(c => c.id === id)?.nome ?? '') || '—'
   const tituloCaso = (id?: string | null) => (!id
     ? 'Sem processo'
-    : formatarNomeExibicao(casos.find(c => c.id === id)?.titulo ?? '') || 'Processo sem título')
+    : tituloProcesso(casos.find(c => c.id === id)?.titulo ?? '') || 'Processo sem título')
 
   const filtrados = useMemo(() => {
     const termo = busca.trim().toLocaleLowerCase('pt-BR')
@@ -227,7 +227,7 @@ function DetalheContrato({ id, onFechar, onEditar }: {
   const nomeCliente = (clienteId?: string | null) => formatarNomeExibicao(clientes.find(c => c.id === clienteId)?.nome ?? '') || '—'
   const tituloCaso = (casoId?: string | null) => (!casoId
     ? 'Sem processo'
-    : formatarNomeExibicao(casos.find(c => c.id === casoId)?.titulo ?? '') || 'Processo sem título')
+    : tituloProcesso(casos.find(c => c.id === casoId)?.titulo ?? '') || 'Processo sem título')
 
   async function executar() {
     if (!contrato || !confirmacao) return

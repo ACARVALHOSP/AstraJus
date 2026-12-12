@@ -1,4 +1,4 @@
-import { formatarNomeExibicao } from '../../utils/formatadores.ts'
+import { formatarNomeExibicao, tituloProcesso } from '../../utils/formatadores.ts'
 
 export type ParteCapa = { nome?: string; polo?: string; cliente_id?: string; cpf_cnpj?: string }
 export type ClienteCapa = { id: string; nome?: string; cpf_cnpj?: string; perfil?: string }
@@ -97,16 +97,7 @@ export function caixaDaClasse(valor?: string | null): string {
 
 export function abreviarNomeProcesso(nome?: string | null): { curto: string; completo: string } {
   const completo = (nome ?? '').trim()
-  if (!completo) return { curto: '', completo: '' }
-  const abreviarLado = (lado: string) => {
-    const partes = lado.split(/\s+\/\s+/).map(p => p.trim()).filter(Boolean)
-    return partes.length > 1 ? `${partes[0]} e outros` : lado.trim()
-  }
-  const sep = /\s+x\s+/i.exec(completo)
-  if (!sep) return { curto: abreviarLado(completo), completo }
-  const esq = completo.slice(0, sep.index)
-  const dir = completo.slice(sep.index + sep[0].length)
-  return { curto: `${abreviarLado(esq)} x ${abreviarLado(dir)}`, completo }
+  return { curto: completo ? tituloProcesso(completo) : '', completo }
 }
 
 export const ROTULO_ORIGEM: Record<string, string> = {

@@ -9,7 +9,7 @@ import { useNomePessoa } from '../../api/consultas'
 import { useNavegacao } from '../../api/NavegacaoContext'
 import { usePerfil } from '../../api/PerfilContext'
 import { buscarJson } from '../../api/rest'
-import { formatarMoeda, formatarNomeExibicao } from '../../utils/formatadores'
+import { formatarMoeda, formatarNomeExibicao, tituloProcesso } from '../../utils/formatadores'
 import { COR_TIPO, isoLocal, ROTULO_TIPO } from '../atividades/dados'
 import { somarDias } from '../atividades/agenda'
 import type { ResumoInadimplencia } from '../financeiro/dadosResumo'
@@ -141,7 +141,7 @@ export default function Escritorio({ abas }: { abas: ReactNode }) {
                         <Badge color={COR_TIPO[a.tipo] ?? 'gray'} variant="soft">{ROTULO_TIPO[a.tipo] ?? a.tipo}</Badge>
                         <button type="button" className="esc-link" onClick={() => irPara('casos', { id: a.caso_id, aba: 'atividades', atividadeId: a.id })}>{a.titulo}</button>
                       </Flex>
-                      <Text as="p" size="2" color="gray">{a.caso?.titulo ? formatarNomeExibicao(a.caso.titulo) : 'Processo'}{a.responsavel ? ` · ${nomePessoa(a.responsavel)}` : ''}</Text>
+                      <Text as="p" size="2" color="gray">{a.caso?.titulo ? tituloProcesso(a.caso.titulo) : 'Processo'}{a.responsavel ? ` · ${nomePessoa(a.responsavel)}` : ''}</Text>
                     </div>
                   </li>
                 ))}

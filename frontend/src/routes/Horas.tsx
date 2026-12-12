@@ -13,7 +13,7 @@ import { useNavegacao } from '../api/NavegacaoContext'
 import { useFiltrosUrl } from '../api/useFiltrosUrl'
 import { usePerfil } from '../api/PerfilContext'
 import { buscarJson, enviarJson } from '../api/rest'
-import { formatarDataSimples, formatarMoeda, formatarNomeExibicao } from '../utils/formatadores'
+import { formatarDataSimples, formatarMoeda, formatarNomeExibicao, tituloProcesso } from '../utils/formatadores'
 import { baixarCsv } from '../utils/csv'
 import {
   BarraLoteFlutuante,
@@ -432,7 +432,7 @@ export default function HorasPagina() {
         <Flex direction="column" gap="1"><Text size="1" color="gray">Processo</Text>
           <Select.Root value={filtros.casoId || TODOS} onValueChange={v => mudarFiltro({ casoId: v === TODOS ? '' : v })}>
             <Select.Trigger aria-label="Filtrar por processo" />
-            <Select.Content><Select.Item value={TODOS}>Todos os processos</Select.Item>{casos.map(c => <Select.Item key={c.id} value={c.id}>{formatarNomeExibicao(c.titulo) || '(sem título)'}</Select.Item>)}</Select.Content>
+            <Select.Content><Select.Item value={TODOS}>Todos os processos</Select.Item>{casos.map(c => <Select.Item key={c.id} value={c.id}>{tituloProcesso(c.titulo) || '(sem título)'}</Select.Item>)}</Select.Content>
           </Select.Root></Flex>
         <Flex direction="column" gap="1"><Text size="1" color="gray">Situação</Text>
           <Select.Root value={filtros.status} onValueChange={v => mudarFiltro({ status: v as StatusFiltro })}>
