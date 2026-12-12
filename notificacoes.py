@@ -43,13 +43,13 @@ _FONTES = """
 _VISIVEL = """
  (json_extract(u.dados, '$.revogado') IS NULL OR json_extract(u.dados, '$.revogado')=0)
  AND (
-   (e.tipo='atividade_delegada' AND a.id IS NOT NULL AND c.id IS NOT NULL)
+   (e.tipo='atividade_delegada' AND a.id IS NOT NULL AND (c.id IS NOT NULL OR e.caso_id='sem-processo'))
    OR (e.tipo='publicacao_monitorada' AND p.hash IS NOT NULL AND (
        (e.caso_id IS NULL AND p.caso_id IS NULL)
        OR (c.id IS NOT NULL AND p.caso_id=e.caso_id)
    ))
    OR (e.tipo IN ('movimento_processual', 'processo_parado', 'processo_atribuido', 'processo_rascunho') AND c.id IS NOT NULL)
-   OR (e.tipo IN ('prazo_vencendo', 'prazo_escalonado') AND a.id IS NOT NULL AND c.id IS NOT NULL AND a.status IN ('pendente', 'em_andamento', 'aguardando'))
+   OR (e.tipo IN ('prazo_vencendo', 'prazo_escalonado') AND a.id IS NOT NULL AND (c.id IS NOT NULL OR e.caso_id='sem-processo') AND a.status IN ('pendente', 'em_andamento', 'aguardando'))
    OR (e.tipo IN ('doc_visualizado', 'doc_email_devolvido', 'doc_prazo_assinatura') AND d.id IS NOT NULL)
  )
 """
