@@ -1,6 +1,7 @@
 // Busca do "Tipo de prazo": os 15 mais usados, os prazos das tabelas do CPC, da CLT e do CPP e "Outro".
 // Função pura (sem React), testada em tests/prazos-autocomplete.test.mjs.
-import { PRAZOS_PADRAO } from './prazos.ts'
+import { PRAZOS_PADRAO, sugerirPrazoPadrao } from './prazos.ts'
+import type { Triagem } from './triagem.ts'
 import { PRAZOS_CATALOGO, ROTULO_RAMO } from './prazosCatalogo.ts'
 
 export type OpcaoPrazo = { id: string; rotulo: string; detalhe: string; grupo: string; busca: string }
@@ -33,3 +34,22 @@ export function filtrarPrazos(texto: string, limite = 12): OpcaoPrazo[] {
 export const tituloDoPrazo = (id: string): string | null => (id === ID_OUTRO ? null : (OPCOES_PRAZO.find(o => o.id === id)?.rotulo ?? null))
 
 export const rotuloDoPrazo = (id: string): string => OPCOES_PRAZO.find(o => o.id === id)?.rotulo ?? ''
+
+// Par na CLT dos prazos mais usados do CPC. Os que faltam não têm par direto no processo do trabalho
+// (contestação é em audiência; réplica, contrarrazões e pagamento seguem outro rito) e ficam sem sugestão.
+const CPC_PARA_CLT: Record<string, string> = {
+  apelacao: 'clt-8', embargos_declaracao: 'clt-6', agravo_instrumento: 'clt-15', recurso_especial: 'clt-10',
+  impugnacao_cumprimento: 'clt-21', embargos_execucao: 'clt-19', documentos: 'documentos', manifestacao: 'manifestacao',
+}
+
+export const ehJusticaDoTrabalho = (tribunal: string): boolean => /^(trt\d{1,2}|tst)$/i.test(tribunal.trim())
+
+/** Prazo que a publicação abre: o da triagem, quando ela tem confiança; senão o detectado no texto.
+ *  Na Justiça do Trabalho, troca pelo prazo da CLT (ou nenhum, quando não há par). */
+export function prazoDaPublicacao(texto: string, triagem?: Triagem | null, tribunal = ''): string | null {
+  const id = triagem && triagem.faixas.prazo_padrao !== 'baixa' && triagem.prazo_padrao.valor !== 'nenhum'
+    ? triagem.prazo_padrao.valor
+    : sugerirPrazoPadrao(texto)?.id ?? null
+  if (!id || !ehJusticaDoTrabalho(tribunal)) return id
+  return CPC_PARA_CLT[id] ?? null
+}
