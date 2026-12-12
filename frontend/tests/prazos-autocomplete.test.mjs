@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { filtrarPrazos, OPCOES_PRAZO, rotuloDoPrazo, tituloDoPrazo } from '../src/routes/publicacoes-oab/prazosAutocomplete.ts'
+import { ehJusticaDoTrabalho, filtrarPrazos, OPCOES_PRAZO, prazoDaPublicacao, rotuloDoPrazo, tituloDoPrazo } from '../src/routes/publicacoes-oab/prazosAutocomplete.ts'
 
 test('sem texto: os mais usados e "Outro"', () => {
   const r = filtrarPrazos('')
@@ -39,4 +39,21 @@ test('o título vira o tipo escolhido, menos em "Outro"', () => {
   assert.equal(tituloDoPrazo('outro'), null)
   assert.equal(tituloDoPrazo('nao-existe'), null)
   assert.equal(rotuloDoPrazo('apelacao'), 'Apelação')
+})
+
+const triagem = (valor, faixa = 'revisar') => ({ prazo_padrao: { valor, confianca: 0.7 }, faixas: { prazo_padrao: faixa } })
+
+test('prazo da publicação: triagem confiável vence o texto; triagem baixa cai no texto', () => {
+  const texto = 'Intime-se a ré para apresentar contestação.'
+  assert.equal(prazoDaPublicacao(texto, triagem('impugnacao_cumprimento')), 'impugnacao_cumprimento')
+  assert.equal(prazoDaPublicacao(texto, triagem('impugnacao_cumprimento', 'baixa')), 'contestacao')
+  assert.equal(prazoDaPublicacao(texto, null), 'contestacao')
+})
+
+test('Justiça do Trabalho: troca pelo prazo da CLT ou não sugere', () => {
+  assert.ok(ehJusticaDoTrabalho('trt2') && ehJusticaDoTrabalho('TST') && !ehJusticaDoTrabalho('tjsp'))
+  assert.equal(prazoDaPublicacao('', triagem('impugnacao_cumprimento'), 'trt2'), 'clt-21')
+  assert.equal(prazoDaPublicacao('', triagem('apelacao'), 'trt15'), 'clt-8')
+  assert.equal(prazoDaPublicacao('apresentar contestação', null, 'trt2'), null)
+  assert.equal(prazoDaPublicacao('apresentar contestação', null, 'tjsp'), 'contestacao')
 })

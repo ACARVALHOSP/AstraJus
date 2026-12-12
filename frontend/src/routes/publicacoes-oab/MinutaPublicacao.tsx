@@ -10,14 +10,7 @@ import { buscarJson, requisitar } from '../../api/rest'
 import { DialogoGerar, type Catalogo, type ContatoLista, type Documento, type Modelo } from '../Documentos'
 import type { PublicacaoOab } from './dados'
 import { modeloSugerido } from './minutaSugerida'
-import { sugerirPrazoPadrao } from './prazos'
-
-/** Prazo que a publicação abre: o da triagem, quando ela tem confiança; senão o detectado no texto. */
-function prazoDaPublicacao(p: PublicacaoOab): string | undefined {
-  const t = p.triagem
-  if (t && t.faixas.prazo_padrao !== 'baixa' && t.prazo_padrao.valor !== 'nenhum') return t.prazo_padrao.valor
-  return sugerirPrazoPadrao(p.dados?.texto ?? '')?.id
-}
+import { prazoDaPublicacao } from './prazosAutocomplete'
 
 /** "Gerar minuta": abre o gerador de documentos com o modelo de peça já preenchido pela publicação. */
 export default function MinutaPublicacao({ publicacao, onClose }: { publicacao: PublicacaoOab; onClose: () => void }) {
@@ -76,6 +69,6 @@ export default function MinutaPublicacao({ publicacao, onClose }: { publicacao: 
   }
   return (
     <DialogoGerar catalogo={catalogo.data} modelos={pecas} contatos={contatos.data ?? []} onFechar={onClose} onGerado={d => void aoGerar(d)}
-      publicacaoHash={publicacao.hash} casoIdInicial={publicacao.caso_id ?? undefined} modeloInicialId={modeloSugerido(pecas, prazoDaPublicacao(publicacao))} titulo="Gerar minuta" />
+      publicacaoHash={publicacao.hash} casoIdInicial={publicacao.caso_id ?? undefined} modeloInicialId={modeloSugerido(pecas, prazoDaPublicacao(publicacao.dados?.texto ?? '', publicacao.triagem))} titulo="Gerar minuta" />
   )
 }

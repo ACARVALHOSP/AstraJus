@@ -115,6 +115,7 @@ export const ROTULO_ORIGEM: Record<string, string> = {
   manual: 'Manual',
   cnj: 'Número CNJ',
   cadastro: 'Cadastro',
+  orgao: 'Órgão julgador',
 }
 
 export const FASES = ['Conhecimento', 'Recursal', 'Liquidação', 'Cumprimento de sentença', 'Execução'] as const
@@ -143,4 +144,24 @@ export function lerValor(texto: string): number | null | undefined {
   if (!/^[\d.,]+$/.test(limpo) || !/\d/.test(limpo)) return undefined
   const numero = Number(limpo.replace(/\./g, '').replace(',', '.'))
   return Number.isFinite(numero) && numero >= 0 ? numero : undefined
+}
+
+const semAcentoFase = (t?: string | null) => (t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+
+/** Fase sugerida pela classe, pelo grau e pelas movimentações da capa. Só sugere (o advogado confirma);
+ *  sem pista clara, não sugere nada. */
+export function sugerirFase(capa: { classe?: string | null; grau?: string | null; movimentos?: Array<{ nome?: string; dataHora?: string }> | null }): { fase: (typeof FASES)[number]; motivo: string } | null {
+  const classe = semAcentoFase(capa.classe)
+  if (/cumprimento de sentenca/.test(classe)) return { fase: 'Cumprimento de sentença', motivo: 'pela classe do processo' }
+  if (/liquidacao/.test(classe)) return { fase: 'Liquidação', motivo: 'pela classe do processo' }
+  if (/execucao/.test(classe)) return { fase: 'Execução', motivo: 'pela classe do processo' }
+  const grau = (capa.grau ?? '').trim().toUpperCase()
+  if ((grau && grau !== 'G1' && grau !== 'JE') || /recurso|apelacao|agravo/.test(classe)) return { fase: 'Recursal', motivo: 'pelo grau e pela classe' }
+  const movs = [...(capa.movimentos ?? [])].sort((a, b) => (b.dataHora ?? '').localeCompare(a.dataHora ?? ''))
+  const evolucao = movs.find(m => /evoluida a classe.*cumprimento|inicio da execucao|iniciada a execucao/.test(semAcentoFase(m.nome)))
+  if (evolucao) return { fase: 'Cumprimento de sentença', motivo: `pela movimentação "${evolucao.nome}"` }
+  const transito = movs.find(m => /transit/.test(semAcentoFase(m.nome)))
+  if (transito) return { fase: 'Cumprimento de sentença', motivo: `trânsito em julgado${transito.dataHora ? ` em ${transito.dataHora.slice(8, 10)}/${transito.dataHora.slice(5, 7)}/${transito.dataHora.slice(0, 4)}` : ''}; confira se já há cumprimento` }
+  if (classe && (grau === 'G1' || grau === 'JE' || !grau)) return { fase: 'Conhecimento', motivo: 'pela classe; as movimentações não mostram trânsito em julgado' }
+  return null
 }

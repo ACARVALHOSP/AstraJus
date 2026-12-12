@@ -4154,12 +4154,52 @@ def _localidade_por_codigo_ibge(codigo) -> dict:
     return dict(_MUNICIPIOS_IBGE.get(str(codigo or ""), {}))
 
 
+# UFs de cada TRT e TRF (os TJs têm a UF no próprio nome: tjsp -> SP).
+_UFS_TRT = {1: "RJ", 2: "SP", 3: "MG", 4: "RS", 5: "BA", 6: "PE", 7: "CE", 8: "PA AP", 9: "PR", 10: "DF TO", 11: "AM RR",
+            12: "SC", 13: "PB", 14: "RO AC", 15: "SP", 16: "MA", 17: "ES", 18: "GO", 19: "AL", 20: "SE", 21: "RN", 22: "PI",
+            23: "MT", 24: "MS"}
+_UFS_TRF = {1: "AC AM AP BA DF GO MA MT PA PI RO RR TO", 2: "RJ ES", 3: "SP MS", 4: "RS SC PR", 5: "PE AL CE PB RN SE", 6: "MG"}
+
+
+def _ufs_do_tribunal(tribunal) -> set[str]:
+    t = str(tribunal or "").strip().lower()
+    if t == "tjdft":
+        return {"DF"}
+    if m := re.fullmatch(r"tj([a-z]{2})", t):
+        return {m.group(1).upper()}
+    if m := re.fullmatch(r"tr([tf])(\d{1,2})", t):
+        return set((_UFS_TRT if m.group(1) == "t" else _UFS_TRF).get(int(m.group(2)), "").split())
+    return set()
+
+
+def _localidade_por_orgao(orgao, tribunal) -> dict:
+    """Cidade e UF pelo nome do órgão julgador ("Foro de Praia Grande - 1ª Vara Cível", "Vara do Trabalho de
+    Sorocaba"), quando o DataJud não traz o código IBGE. Só aceita nome idêntico a um município de uma UF
+    do tribunal e com resposta única; na dúvida, não preenche."""
+    ufs = _ufs_do_tribunal(tribunal)
+    texto = str(orgao or "").strip()
+    if not ufs or not texto:
+        return {}
+    if ufs == {"SP"} and re.match(r"(?i)foro\s+(regional|central)", texto):
+        return {"cidade": "São Paulo", "uf": "SP"}  # foros regionais e central do TJSP ficam na capital
+    _localidade_por_codigo_ibge(None)  # garante a tabela carregada
+    chave = lambda n: polos_mod.normalizar_nome(n)
+    for trecho in re.split(r"\s+[-–—]\s+|,", texto):
+        # o trecho inteiro ("Sorocaba") e o que vem depois de cada "de/do/da" ("Vara de Família de Santos" -> "Santos")
+        for nome in [trecho, *(trecho[m.end():] for m in re.finditer(r"\s+d[aeo]s?\s+", trecho))]:
+            achados = {(m["cidade"], m["uf"]) for m in _MUNICIPIOS_IBGE.values() if m["uf"] in ufs and chave(m["cidade"]) == chave(nome)}
+            if len(achados) == 1:
+                cidade, uf = achados.pop()
+                return {"cidade": cidade, "uf": uf}
+    return {}
+
+
 def _completar_capa_com_datajud(capa: dict) -> dict:
     """Capas salvas antes (ou por outra fonte) podem ter assuntos, município e sigilo vazios, mas o
     snapshot bruto do DataJud guardado na própria capa os traz. Só preenche o que está vazio."""
     brutas = capa.get("datajud") or []
     if not brutas:
-        return capa
+        return _completar_localidade_pelo_orgao(capa)
     instancias = [{
         "grau": b.get("grau"), "nivelSigilo": b.get("nivelSigilo"),
         "assuntos": [a.get("nome") for a in b.get("assuntos") or [] if isinstance(a, dict) and a.get("nome")],
@@ -4170,9 +4210,19 @@ def _completar_capa_com_datajud(capa: dict) -> dict:
                   **_localidade_por_codigo_ibge(comuns["codigo_municipio"])}
     preenchidos = {k: v for k, v in candidatos.items() if capa.get(k) in (None, "", []) and v not in (None, "", [])}
     if not preenchidos:
-        return capa
+        return _completar_localidade_pelo_orgao(capa)
     origens = {**(capa.get("origens") or {}), **{k: "datajud" for k in preenchidos if k not in (capa.get("origens") or {})}}
-    return {**capa, **preenchidos, "origens": origens}
+    return _completar_localidade_pelo_orgao({**capa, **preenchidos, "origens": origens})
+
+
+def _completar_localidade_pelo_orgao(capa: dict) -> dict:
+    """Município vazio: deduz do nome do órgão julgador (origem "orgao"). Não grava; só completa a resposta."""
+    if capa.get("cidade"):
+        return capa
+    local = _localidade_por_orgao(capa.get("orgao_julgador"), capa.get("tribunal"))
+    if not local:
+        return capa
+    return {**capa, **local, "origens": {**(capa.get("origens") or {}), "cidade": "orgao", "uf": "orgao"}}
 
 
 async def _montar_capa_via_tribunal(

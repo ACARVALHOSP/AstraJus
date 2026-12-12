@@ -14,7 +14,7 @@ import { buscarJson, enviarJson } from '../api/rest'
 import { ErroMCP } from '../api/mcpClient'
 import AtividadeModal, { SEM_PROCESSO } from './casos/AtividadeModal'
 import { useCasos, useNomePessoa, useRascunhos } from '../api/consultas'
-import { formatarDataSimples } from '../utils/formatadores'
+import { formatarDataSimples, formatarNomeExibicao } from '../utils/formatadores'
 import {
   COLUNAS, TIPOS, chaveItem, colunaAtividade, diaLocal, noPeriodo, ordenarItens,
   type AtividadeHome, type ItemHome, type Periodo, type ProcessoHome, type StatusAtividade,
@@ -536,7 +536,7 @@ function PainelHome({ abas }: { abas: ReactNode }) {
                             title={processo.titulo || undefined}
                             onClick={() => irPara('casos', { id: processo.id })}
                           >
-                            {processo.titulo || 'Processo sem título'}
+                            {formatarNomeExibicao(processo.titulo) || 'Processo sem título'}
                           </button>
                           <p className="home-executor-text">
                             {atividade.responsavel ? nomePessoa(atividade.responsavel) : 'Sem responsável'}
@@ -632,7 +632,7 @@ function PainelHome({ abas }: { abas: ReactNode }) {
                 onValueChange={setProcessoNovo}
                 disabled={false}
                 placeholder="Selecione um processo"
-                opcoes={processos.map(p => ({ value: p.id, label: p.titulo || 'Processo sem título' }))}
+                opcoes={processos.map(p => ({ value: p.id, label: formatarNomeExibicao(p.titulo) || 'Processo sem título' }))}
               />
             </Box>
           ) : (

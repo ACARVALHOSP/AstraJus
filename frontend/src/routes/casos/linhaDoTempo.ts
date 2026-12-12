@@ -2,7 +2,7 @@
 // uma consulta diferente) em uma lista só, do mais recente ao mais antigo, agrupada por dia.
 // Eventos futuros ficam de fora: prazos e audiências a vencer são consultados em Atividades e na Agenda.
 import { ROTULO_STATUS as STATUS_ATIVIDADE, COR_STATUS as COR_ATIVIDADE, ROTULO_TIPO as TIPO_ATIVIDADE } from '../atividades/dados.ts'
-import { formatarNumeroCNJ } from '../../utils/formatadores.ts'
+import { formatarNomeExibicao, formatarNumeroCNJ } from '../../utils/formatadores.ts'
 import { observacoesLegiveis } from './memoriaPrazo.ts'
 import type { PublicacaoOab } from '../publicacoes-oab/dados'
 import type { Atividade } from './AtividadesCaso'
@@ -58,7 +58,7 @@ export function eventosPublicacoes(pubs: PublicacaoOab[], atividades: AtividadeR
     const selos: Selo[] = [STATUS_PUBLICACAO[p.status] ?? { texto: p.status, cor: 'gray' }]
     if (comPrazo.has(p.hash)) selos.push({ texto: 'Gerou atividade', cor: 'blue' })
     const orgao = [p.dados?.siglaTribunal?.toUpperCase(), p.dados?.nomeOrgao].filter(Boolean).join(' · ')
-    return [{ id: `pub:${p.hash}`, tipo: 'publicacao' as const, ...q, hora: '', titulo: [p.dados?.tipoComunicacao, p.dados?.nomeClasse].filter(Boolean).join(' · ') || 'Publicação', detalhe: orgao, selos, texto: cortar(p.dados?.texto), html: p.dados?.texto_html }]
+    return [{ id: `pub:${p.hash}`, tipo: 'publicacao' as const, ...q, hora: '', titulo: [p.dados?.tipoComunicacao, formatarNomeExibicao(p.dados?.nomeClasse)].filter(Boolean).join(' · ') || 'Publicação', detalhe: orgao, selos, texto: cortar(p.dados?.texto), html: p.dados?.texto_html }]
   })
 }
 

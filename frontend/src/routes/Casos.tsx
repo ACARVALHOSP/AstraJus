@@ -133,7 +133,7 @@ export default function Casos() {
               {formatarNumeroCNJ(numero)}{i === 0 && resumo.foro ? ` · ${resumo.foro}` : ''}
             </p>
           ))}
-          {resumo && <PoloClientes key={`${casoId}-${versaoCadastro}`} casoId={casoId} polos={polosAtuais} podeEditar={podeEditar('casos')} onAlterado={(polos, trocou) => {
+          {resumo && <PoloClientes key={`${casoId}-${versaoCadastro}`} casoId={casoId} polos={polosAtuais} podeEditar={podeEditar('casos')} partes={{ ativo: resumo.autor, passivo: resumo.reu }} onAlterado={(polos, trocou) => {
             setPolosEditados({ id: casoId, polos })
             if (trocou) { setVersaoCadastro(v => v + 1); void queryClient.invalidateQueries({ queryKey: ['clientes'] }) }
           }} />}

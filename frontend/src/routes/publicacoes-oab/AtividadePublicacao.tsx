@@ -10,10 +10,10 @@ import { formatarDataSimples, isoLocal } from '../../utils/formatadores'
 import { siglaTribunalPorNumero } from '../../utils/tribunalPorNumero'
 import { numeroPublicacao, type PublicacaoOab } from './dados'
 import BuscaProcesso from '../../BuscaProcesso'
-import { calcularPrazo, cruzaRecesso, dataValida, detectarDias, REGRAS_PRAZO, sugerirPrazoPadrao, type CalendarioForense, type Contagem, type ProvedorCalendario, type RegraPrazo } from './prazos'
+import { calcularPrazo, cruzaRecesso, dataValida, detectarDias, REGRAS_PRAZO, type CalendarioForense, type Contagem, type ProvedorCalendario, type RegraPrazo } from './prazos'
 import { buscarPrazo } from './prazosBusca'
 import BuscaPrazo from './BuscaPrazo'
-import { tituloDoPrazo } from './prazosAutocomplete'
+import { ehJusticaDoTrabalho, prazoDaPublicacao, tituloDoPrazo } from './prazosAutocomplete'
 import type { RamoPrazo } from './prazosCatalogo'
 import { imprimirDemonstrativoPrazo } from './impressaoPrazo'
 import { sugestoesParaLista, type SugestaoPrazoRegra } from './sugestaoModelo'
@@ -43,21 +43,24 @@ export default function AtividadePublicacao({ publicacao, casoIdInicial, dataBas
   const [numeroCaso, setNumeroCaso] = useState('')
   const numero = publicacao ? numeroPublicacao(publicacao) : numeroCaso
   const textoPublicacao = publicacao?.dados?.texto || ''
-  const sugestao = sugerirPrazoPadrao(textoPublicacao)
+  const tribunalInicial = publicacao?.dados?.siglaTribunal?.toLowerCase() || siglaTribunalPorNumero(numero) || ''
+  // Justiça do Trabalho: prazos e suspensão de 20/12 a 20/01 pela CLT (art. 775-A, que vale por lei).
+  const trabalhista = ehJusticaDoTrabalho(tribunalInicial)
+  const sugestao = publicacao ? buscarPrazo(prazoDaPublicacao(textoPublicacao, publicacao.triagem, tribunalInicial) ?? '') : null
   const diasExplicitos = detectarDias(textoPublicacao)
   const [prazoPadrao, setPrazoPadrao] = useState<string>(diasExplicitos ? 'outro' : sugestao?.id ?? 'outro')
   // O prazo já sugerido pelo texto dá o título; sem sugestão, a publicação pede revisão.
   const [titulo, setTitulo] = useState(() => tituloDoPrazo(prazoPadrao) ?? (publicacao ? `Revisar ${publicacao.dados?.tipoComunicacao || 'publicação DJEN'}` : ''))
   const [dias, setDias] = useState(String(diasExplicitos ?? sugestao?.dias ?? ''))
-  const [contagem, setContagem] = useState<Contagem>('uteis')
+  const [contagem, setContagem] = useState<Contagem>(sugestao?.contagem ?? 'uteis')
   const [emDobro, setEmDobro] = useState(false)
-  const [ramo, setRamo] = useState<RamoPrazo>('cpc')
+  const [ramo, setRamo] = useState<RamoPrazo>(trabalhista ? 'clt' : 'cpc')
   const [consulta, setConsulta] = useState('')
   const [base, setBase] = useState(publicacao?.dados?.data_disponibilizacao?.slice(0, 10) || dataBaseInicial || '')
   const [regra, setRegra] = useState<RegraPrazo>(publicacao || !dataBaseInicial ? 'dje' : 'dje')
   const [municipio, setMunicipio] = useState('')
-  const [tribunal, setTribunal] = useState(publicacao?.dados?.siglaTribunal?.toLowerCase() || siglaTribunalPorNumero(numero) || '')
-  const [suspensaoCpc, setSuspensaoCpc] = useState(false)
+  const [tribunal, setTribunal] = useState(tribunalInicial)
+  const [suspensaoCpc, setSuspensaoCpc] = useState(trabalhista)
   const [responsavel, setResponsavel] = useState('')
   const { data: responsaveis = SEM_RESPONSAVEIS } = useResponsaveis()
   const [calendario, setCalendario] = useState<CalendarioForense | null>(null)
@@ -285,7 +288,7 @@ export default function AtividadePublicacao({ publicacao, casoIdInicial, dataBas
               </Text>
             )}
             {publicacao && !sugestaoRegra && sugestao && prazoPadrao === sugestao.id && !diasExplicitos && (
-              <Text size="1" color="gray">Sugerido pelo texto da publicação ({sugestao.rotulo}, {sugestao.base}). Confira: o prazo pode ser outro.</Text>
+              <Text size="1" color="gray">Sugerido pela publicação ({sugestao.rotulo}, {sugestao.ramo === 'clt' ? 'CLT ' : ''}{sugestao.base}). Confira: o prazo pode ser outro.</Text>
             )}
           </div>}
           <div className="form-campo">

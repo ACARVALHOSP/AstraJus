@@ -76,3 +76,15 @@ test('marcarClientes só infere pelo polo quando há uma única parte sem regist
   assert.equal(resUm.partes[0].cliente, 'Pendente')
   assert.deepEqual(resUm.semParte, [])
 })
+
+test('sugerirFase: classe, grau e movimentações; sem pista, nada', async () => {
+  const { sugerirFase } = await import('../src/routes/casos/dadosCapa.ts')
+  assert.equal(sugerirFase({ classe: 'Cumprimento de Sentença', grau: 'G1' }).fase, 'Cumprimento de sentença')
+  assert.equal(sugerirFase({ classe: 'Execução de Título Extrajudicial', grau: 'G1' }).fase, 'Execução')
+  assert.equal(sugerirFase({ classe: 'Apelação Cível', grau: 'G2' }).fase, 'Recursal')
+  assert.equal(sugerirFase({ classe: 'Procedimento Comum Cível', grau: 'G1', movimentos: [{ nome: 'Juntada de Petição', dataHora: '2026-01-01' }] }).fase, 'Conhecimento')
+  const t = sugerirFase({ classe: 'Procedimento Comum Cível', grau: 'G1', movimentos: [{ nome: 'Transitado em Julgado', dataHora: '2026-10-02T10:00:00' }] })
+  assert.equal(t.fase, 'Cumprimento de sentença')
+  assert.match(t.motivo, /02\/10\/2026/)
+  assert.equal(sugerirFase({}), null)
+})
