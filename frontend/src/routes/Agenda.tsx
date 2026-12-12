@@ -70,6 +70,7 @@ export default function Agenda() {
   const setConcluidas = (v: boolean | ((anterior: boolean) => boolean)) =>
     setFiltros(f => ({ ...f, concl: (typeof v === 'function' ? v(f.concl === '1') : v) ? '1' : '' }))
   const [editando, setEditando] = useState<{ casoId: string; atividade: AtividadeCaso | null; data?: string } | null>(null)
+  const [vendo, setVendo] = useState<Item | null>(null)
   const [escolhendo, setEscolhendo] = useState(false)
   const [calculandoPrazo, setCalculandoPrazo] = useState(false)
   const [arrastando, setArrastando] = useState<Item | null>(null)
@@ -123,9 +124,21 @@ export default function Agenda() {
     setSelecionado(dia)
     if (visao === 'mes' && dia.slice(0, 7) !== ref.slice(0, 7)) setRef(dia)
   }
-  function abrir(a: Item) {
-    if (!podeEditar('atividades') && a.caso_id !== SEM_PROCESSO) { irPara('casos', { id: a.caso_id, aba: 'atividades', atividadeId: a.id }); return }
+  const abrir = (a: Item) => setVendo(a)
+  function editar(a: Item) {
+    setVendo(null)
     setEditando({ casoId: a.caso_id, atividade: a as unknown as AtividadeCaso })
+  }
+  async function mudarStatus(a: Item, status: string, desfazendo = false) {
+    setVendo(null)
+    try {
+      await enviarJson(cliente, `/casos/${a.caso_id}/atividades/${a.id}`, { status }, 'PATCH')
+      await carregar()
+      if (desfazendo) return
+      avisar({ texto: `“${a.titulo}” ${status === 'concluida' ? 'concluída' : 'reaberta'}.`, desfazer: () => mudarStatus({ ...a, status }, a.status, true) })
+    } catch (e) {
+      avisar({ tipo: 'erro', texto: e instanceof ErroMCP ? e.message : 'Não foi possível atualizar a atividade.' })
+    }
   }
   function exportar() {
     const comData = itens.filter(a => a.data)
@@ -289,6 +302,33 @@ export default function Agenda() {
         onConcluido={(m) => { setCalculandoPrazo(false); avisar({ texto: m }); void carregar() }} />}
       {escolhendo && <EscolherProcesso data={selecionado} onCancelar={() => setEscolhendo(false)}
         onEscolhido={(casoId) => { setEscolhendo(false); setEditando({ casoId, atividade: null, data: selecionado }) }} />}
+      {vendo && (
+        <Dialog.Root open onOpenChange={(o) => { if (!o) setVendo(null) }}>
+          <Dialog.Content maxWidth="520px">
+            <Flex gap="2" align="center" wrap="wrap" mb="2">
+              <Badge color={COR_TIPO[vendo.tipo] ?? 'gray'} variant="soft">{ROTULO_TIPO[vendo.tipo] ?? vendo.tipo}</Badge>
+              <Badge color={COR_STATUS[vendo.status] ?? 'gray'} variant="outline">{ROTULO_STATUS[vendo.status] ?? vendo.status}</Badge>
+              {atrasada(vendo) && <Badge color="red">Atrasada</Badge>}
+            </Flex>
+            <Dialog.Title>{vendo.titulo}</Dialog.Title>
+            <Dialog.Description size="2" color="gray">
+              {vendo.data ? `${dataCurta(vendo.data.slice(0, 10))}${hora(vendo) ? ` às ${hora(vendo)}` : ' · dia todo'}` : 'Sem data'}
+            </Dialog.Description>
+            <Flex direction="column" gap="1" mt="3">
+              <Text size="2"><b>Processo:</b> {vendo.caso_id === SEM_PROCESSO ? 'Sem processo' : vendo.caso?.titulo ? formatarNomeExibicao(vendo.caso.titulo) : vendo.caso_id}</Text>
+              {vendo.responsavel && <Text size="2"><b>Responsável:</b> {nomePessoa(vendo.responsavel)}</Text>}
+              {observacoesLegiveis(vendo.observacoes) && <Text size="2" style={{ whiteSpace: 'pre-wrap' }}><b>Observações:</b> {observacoesLegiveis(vendo.observacoes)}</Text>}
+            </Flex>
+            <Flex gap="2" justify="end" mt="4" wrap="wrap">
+              {vendo.caso_id !== SEM_PROCESSO && <Button variant="soft" color="gray" onClick={() => { setVendo(null); irPara('casos', { id: vendo.caso_id, aba: 'atividades', atividadeId: vendo.id }) }}>Abrir processo</Button>}
+              {podeEditar('atividades') && <Button variant="soft" onClick={() => editar(vendo)}>Editar</Button>}
+              {podeEditar('atividades') && (vendo.status === 'concluida'
+                ? <Button variant="soft" color="gray" onClick={() => void mudarStatus(vendo, 'pendente')}>Reabrir</Button>
+                : <Button onClick={() => void mudarStatus(vendo, 'concluida')}>Concluir</Button>)}
+            </Flex>
+          </Dialog.Content>
+        </Dialog.Root>
+      )}
       {editando && <AtividadeModal open casoId={editando.casoId} atividade={editando.atividade} dataInicial={editando.data}
         onClose={() => setEditando(null)}
         onSalva={() => { setEditando(null); avisar({ texto: 'Atividade salva.' }); void carregar() }} />}
