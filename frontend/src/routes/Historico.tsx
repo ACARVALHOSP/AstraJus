@@ -168,7 +168,7 @@ export default function Historico() {
 
   function estrela(c: Caso) {
     return (
-      <IconButton variant="ghost" size="1" color="amber" aria-pressed aria-label={`Remover ${c.titulo || 'processo'} dos favoritos`} onClick={() => tirarCasoDosFavoritos(c.id)}>
+      <IconButton variant="ghost" size="1" color="amber" aria-pressed aria-label={`Remover ${formatarNomeExibicao(c.titulo) || 'processo'} dos favoritos`} onClick={() => tirarCasoDosFavoritos(c.id)}>
         <Star size={16} fill="currentColor" />
       </IconButton>
     )
