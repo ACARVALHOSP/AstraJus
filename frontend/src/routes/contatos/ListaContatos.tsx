@@ -262,6 +262,7 @@ export default function ListaContatos({ onAbrir, onNovo }: { onAbrir: (id: strin
       id: 'nome',
       header: 'Nome',
       enableHiding: false,
+      meta: { className: 'contatos-col-nome' } satisfies ColunaMeta,
       cell: ({ row }) => (
         <button type="button" className="contatos-link contatos-nome" onClick={() => onAbrir(row.original.id)}>
           {formatarNomeExibicao(row.original.nome)}

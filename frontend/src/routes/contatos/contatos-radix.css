@@ -51,8 +51,10 @@
 .contatos-contato svg { flex-shrink: 0; color: var(--gray-11); }
 .contatos-email span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tabela-adaptavel .tabela-fluida .contatos-email span { overflow-wrap: normal; }
-.contatos-tabela .contatos-col-tipo { inline-size: 10.5rem; }
-.contatos-tabela .contatos-col-contato { inline-size: 17rem; }
+/* Nome é a coluna principal: nunca fica mais estreita que isso; Tipo é só um ícone. */
+.contatos-tabela .contatos-col-nome { min-inline-size: 15rem; }
+.contatos-tabela .contatos-col-tipo { inline-size: 4rem; }
+.contatos-tabela .contatos-col-contato { inline-size: 14rem; }
 .contatos-tabela .contatos-col-etiquetas { inline-size: 11rem; }
 .contatos-tabela .contatos-col-processos { inline-size: 8rem; }
 .contatos-tabela .contatos-col-acoes { inline-size: 4rem; }
