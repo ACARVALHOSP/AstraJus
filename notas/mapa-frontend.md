@@ -9,7 +9,7 @@ Telas em `frontend/src/routes` (arquivo · nº de linhas · subpasta de componen
 
 - [Acesso.tsx](../frontend/src/routes/Acesso.tsx) (91)
 - [Administracao.tsx](../frontend/src/routes/Administracao.tsx) (859) · [administracao/](../frontend/src/routes/administracao)
-- [Agenda.tsx](../frontend/src/routes/Agenda.tsx) (322)
+- [Agenda.tsx](../frontend/src/routes/Agenda.tsx) (362)
 - [Atividades.tsx](../frontend/src/routes/Atividades.tsx) (660) · [atividades/](../frontend/src/routes/atividades)
 - [Casos.tsx](../frontend/src/routes/Casos.tsx) (193) · [casos/](../frontend/src/routes/casos)
 - [Contatos.tsx](../frontend/src/routes/Contatos.tsx) (85) · [contatos/](../frontend/src/routes/contatos)
