@@ -15,7 +15,7 @@ import { ErroMCP } from '../api/mcpClient'
 import { buscarJson, enviarJson } from '../api/rest'
 import { formatarNomeExibicao } from '../utils/formatadores'
 import { useEstreita } from '../utils/useEstreita'
-import AtividadeModal from './casos/AtividadeModal'
+import AtividadeModal, { SEM_PROCESSO } from './casos/AtividadeModal'
 import CalculadoraPrazo from './publicacoes-oab/AtividadePublicacao'
 import type { Atividade as AtividadeCaso } from './casos/AtividadesCaso'
 import { COR_STATUS, COR_TIPO, dataCurta, isoLocal, ROTULO_STATUS, ROTULO_TIPO } from './atividades/dados'
@@ -124,7 +124,7 @@ export default function Agenda() {
     if (visao === 'mes' && dia.slice(0, 7) !== ref.slice(0, 7)) setRef(dia)
   }
   function abrir(a: Item) {
-    if (!podeEditar('atividades')) { irPara('casos', { id: a.caso_id, aba: 'atividades', atividadeId: a.id }); return }
+    if (!podeEditar('atividades') && a.caso_id !== SEM_PROCESSO) { irPara('casos', { id: a.caso_id, aba: 'atividades', atividadeId: a.id }); return }
     setEditando({ casoId: a.caso_id, atividade: a as unknown as AtividadeCaso })
   }
   function exportar() {
@@ -279,7 +279,7 @@ export default function Agenda() {
                   {a.caso?.titulo ? formatarNomeExibicao(a.caso.titulo) : 'Processo'}{a.responsavel ? ` · ${nomePessoa(a.responsavel)}` : ''}
                 </Text>
               </div>
-              <Button variant="ghost" size="1" onClick={() => irPara('casos', { id: a.caso_id, aba: 'atividades', atividadeId: a.id })}>Abrir processo</Button>
+              {a.caso_id !== SEM_PROCESSO && <Button variant="ghost" size="1" onClick={() => irPara('casos', { id: a.caso_id, aba: 'atividades', atividadeId: a.id })}>Abrir processo</Button>}
             </li>
           ))}
         </ul>
@@ -313,6 +313,7 @@ function EscolherProcesso({ data, onCancelar, onEscolhido }: { data: string; onC
         </div>
         <Flex gap="3" mt="4" justify="end">
           <Button variant="soft" color="gray" onClick={onCancelar}>Cancelar</Button>
+          <Button variant="soft" onClick={() => onEscolhido(SEM_PROCESSO)}>Sem processo</Button>
           <Button disabled={!casoId} onClick={() => onEscolhido(casoId)}>Continuar</Button>
         </Flex>
       </Dialog.Content>

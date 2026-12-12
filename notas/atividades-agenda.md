@@ -14,6 +14,8 @@ arquivos: [agenda_atividades.py, google_integracao.py, frontend/src/routes/ativi
 **Regras:**
 - Nenhuma transação SQLite fica aberta durante acesso ao Google.
 - Um lease impede dois processadores ao mesmo tempo; IDs estáveis e ETags tornam a retomada segura após interrupção.
+- **Sem processo:** `caso_id = 'sem-processo'` (`db.CASO_SEM_PROCESSO`), que não existe em `casos`; por isso `caso_atividades.caso_id` não tem FK (migração `_migrar_atividades_sem_processo`) e o POST valida o processo. Um caso/cliente fictício foi descartado: vazaria em listas, numeração e buscas. Notificações de delegação dessas atividades não aparecem no sino (o feed exige caso).
+- **Avisar cliente** (reunião/audiência, `AvisoClienteAtividade.tsx`): WhatsApp é só link `wa.me` com o texto (não há API); e-mail sai por `_smtp_do_ambiente` (Brevo/SMTP) via `/casos/<id>/atividades/<aid>/aviso`.
 
 **Trechos-chave** (`python scripts/cofre.py ler <ref>` mostra só a função, sem abrir o arquivo): `agenda_atividades.py::processar` · `agenda_atividades.py::sincronizar` · `google_integracao.py::criar_evento_vinculado`
 

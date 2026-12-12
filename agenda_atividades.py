@@ -175,9 +175,12 @@ class Repositorio:
                 (estado, operacao, remoto_json, aplicado_json, erro, int(mudou), snapshot["id"]),
             )
             if mudou and estado in ("sincronizado", "divergente", "cancelado"):
-                c.execute("INSERT INTO caso_eventos (caso_id, numero_processo, tipo, conteudo, criado_em) VALUES (?, NULL, ?, ?, ?)",
+                # Atividade sem processo não tem histórico de processo (caso_eventos exige caso existente).
+                c.execute("INSERT INTO caso_eventos (caso_id, numero_processo, tipo, conteudo, criado_em) "
+                          "SELECT ?, NULL, ?, ?, ? WHERE EXISTS (SELECT 1 FROM casos WHERE id = ?)",
                           (atual["caso_id"], "agenda_atividade_" + estado,
-                           json.dumps({"atividade_id": atual["atividade_id"], "vinculo_id": atual["id"], "data": atual["data"]}), agora_iso()))
+                           json.dumps({"atividade_id": atual["atividade_id"], "vinculo_id": atual["id"], "data": atual["data"]}), agora_iso(),
+                           atual["caso_id"]))
 
     def cancelar(self, caso_id, aid, identificador, versao):
         with self.transacao() as c:
@@ -211,8 +214,9 @@ class Repositorio:
                 c.execute("UPDATE caso_atividades SET titulo=?, data=? WHERE caso_id=? AND id=?", (titulo, data, caso_id, aid))
                 c.execute("UPDATE atividade_agenda SET titulo=?, data=?, remoto=?, aplicado=?, estado='sincronizado', operacao=NULL, versao=versao+1, erro=NULL, execucao=NULL, execucao_ate=NULL WHERE id=?",
                           (titulo, data, json.dumps(remoto, sort_keys=True), json.dumps(remoto, sort_keys=True), identificador))
-                c.execute("INSERT INTO caso_eventos (caso_id, numero_processo, tipo, conteudo, criado_em) VALUES (?, NULL, 'agenda_atividade_sincronizado', ?, ?)",
-                          (caso_id, json.dumps({"atividade_id": aid, "vinculo_id": identificador, "data": data}), agora_iso()))
+                c.execute("INSERT INTO caso_eventos (caso_id, numero_processo, tipo, conteudo, criado_em) "
+                          "SELECT ?, NULL, 'agenda_atividade_sincronizado', ?, ? WHERE EXISTS (SELECT 1 FROM casos WHERE id = ?)",
+                          (caso_id, json.dumps({"atividade_id": aid, "vinculo_id": identificador, "data": data}), agora_iso(), caso_id))
             elif comando == "usar_data_da_atividade":
                 dados_remotos(remoto)  # não substituir recorrência/horário silenciosamente
                 c.execute("UPDATE atividade_agenda SET estado='pendente', operacao='atualizar', forcar_etag=?, versao=versao+1, erro=NULL, execucao=NULL, execucao_ate=NULL WHERE id=?", (remoto["etag"], identificador))

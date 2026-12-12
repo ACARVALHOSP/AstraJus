@@ -22,6 +22,7 @@ import { filtrarSugestoesVigentes, type Sugestao } from '../casos/regrasPrazo'
 type CasoOpcao = { id: string; titulo?: string | null; processos?: string[] }
 const SEM_CASOS: CasoOpcao[] = []
 const SEM_RESPONSAVEIS: string[] = []
+const TIPOS_SEM_CALCULO: Record<string, string> = { audiencia: 'Audiência', reuniao: 'Reunião', tarefa: 'Tarefa', outro: 'Outro' }
 /** Calcula um prazo processual e cria a atividade. Com `publicacao`, parte dos dados dela e marca a
  *  publicação como tratada ao salvar; sem ela (calculadora avulsa da Agenda), pede o processo. */
 export default function AtividadePublicacao({ publicacao, casoIdInicial, dataBaseInicial, onClose, onConcluido, provedorCalendario }: {
@@ -32,6 +33,11 @@ export default function AtividadePublicacao({ publicacao, casoIdInicial, dataBas
   const queryClient = useQueryClient()
   const nomePessoa = useNomePessoa()
   const [casoId, setCasoId] = useState(publicacao?.caso_id ?? casoIdInicial ?? '')
+  // Só a publicação oferece outros tipos: audiência, reunião etc. são criados sem cálculo de prazo.
+  const [tipoAtividade, setTipoAtividade] = useState('prazo')
+  const comPrazo = tipoAtividade === 'prazo'
+  const [dataEvento, setDataEvento] = useState('')
+  const [horaEvento, setHoraEvento] = useState('')
   // Calculadora avulsa: lista de processos para escolher.
   const { data: casos = SEM_CASOS } = useCasos<CasoOpcao>({ enabled: Boolean(cliente) && !publicacao && !casoIdInicial })
   const [numeroCaso, setNumeroCaso] = useState('')
@@ -71,6 +77,7 @@ export default function AtividadePublicacao({ publicacao, casoIdInicial, dataBas
   const sugestaoRegra = sugestoesRegra[0] ?? null
   // Marca quando a pessoa mexeu no prazo: a sugestão não pode sobrescrever a escolha dela.
   const editouPrazo = useRef(false)
+  const editouTitulo = useRef(false)
   const sugestaoAplicada = useRef(false)
 
   // Calculadora avulsa: número do processo escolhido.
@@ -144,7 +151,7 @@ export default function AtividadePublicacao({ publicacao, casoIdInicial, dataBas
     // Reset derived results whenever the external calendar query context changes.
     // eslint-disable-next-line react/set-state-in-effect
     setResultado(null); setFinal(''); setRevisado(false); setCalendario(null); setErroCalculo(''); setCalculando(false)
-    if (carregandoContexto || !dataValida(base) || !Number.isInteger(Number(dias)) || Number(dias) < 1 || Number(dias) > 999 || !municipio.trim() || !tribunal.trim() || !cliente) return
+    if (!comPrazo || carregandoContexto || !dataValida(base) || !Number.isInteger(Number(dias)) || Number(dias) < 1 || Number(dias) > 999 || !municipio.trim() || !tribunal.trim() || !cliente) return
     const temporizador = setTimeout(async () => {
       setCalculando(true)
       try {
@@ -178,15 +185,24 @@ export default function AtividadePublicacao({ publicacao, casoIdInicial, dataBas
       } catch (e) { if (ativo) setErroCalculo((e as Error).message) } finally { if (ativo) setCalculando(false) }
     }, 350)
     return () => { ativo = false; clearTimeout(temporizador) }
-  }, [cliente, base, dias, municipio, tribunal, regra, consulta, suspensaoCpc, contagem, emDobro, carregandoContexto, provedorCalendario])
+  }, [cliente, base, dias, municipio, tribunal, regra, consulta, suspensaoCpc, contagem, emDobro, carregandoContexto, provedorCalendario, comPrazo])
 
   async function salvar() {
     if (trava.current || calculando || carregandoContexto) return
     if (!casoId) { setErro('Escolha o processo do prazo.'); return }
     if (!titulo.trim()) { setErro('Informe o título.'); return }
+    if (!comPrazo && dataEvento && !dataValida(dataEvento)) { setErro('Informe uma data válida.'); return }
     if (revisado && !dataValida(final)) { setErro('Informe uma data final válida para o prazo revisado.'); return }
     trava.current = true; setSalvando(true); setErro('')
     try {
+      if (!atividadeCriada.current && !comPrazo) {
+        const a = await enviarJson<{ id: string | number }>(cliente, `/casos/${encodeURIComponent(casoId)}/atividades`, {
+          tipo: tipoAtividade, titulo: titulo.trim(), data: dataEvento || null, hora: horaEvento || null, responsavel: responsavel || null,
+          ...(publicacao && publicacao.caso_id === casoId ? { origem_djen_hash: publicacao.hash } : {}),
+          observacoes: publicacao ? `Publicação DJEN: ${publicacao.hash}` : null,
+        })
+        atividadeCriada.current = String(a.id); setJaCriada(true)
+      }
       if (!atividadeCriada.current) {
         const memoria = {
           ...(publicacao ? { publicacao: publicacao.hash, link: publicacao.dados?.link || null } : {}), numero_processo: numero || null,
@@ -213,6 +229,7 @@ export default function AtividadePublicacao({ publicacao, casoIdInicial, dataBas
         if (r.hashes_falharam?.length) throw new Error('Não foi possível atualizar o status da publicação.')
       }
       const sufixo = publicacao ? ' Publicação marcada como tratada.' : ''
+      if (!comPrazo) { onConcluido(`Atividade criada (${TIPOS_SEM_CALCULO[tipoAtividade].toLowerCase()}), sem cálculo de prazo.${sufixo}`); return }
       onConcluido(revisado ? `Prazo criado e revisado.${sufixo}` : `Prazo criado pendente de revisão, sem vencimento confirmado.${sufixo}`)
     } catch (e) { setErro(`${atividadeCriada.current ? 'Atividade já criada. Tentar novamente repetirá somente a atualização de status. ' : ''}${(e as Error).message}`) }
     finally { trava.current = false; setSalvando(false) }
@@ -237,7 +254,22 @@ export default function AtividadePublicacao({ publicacao, casoIdInicial, dataBas
               <BuscaProcesso id="oab-prazo-processo" casos={casos} valor={casoId} onChange={setCasoId} />
             </div>
           )}
-          <div className="form-campo">
+          {publicacao && (
+            <div className="form-campo">
+              <label className="form-campo-label" htmlFor="oab-atividade-tipo">Tipo de atividade</label>
+              <Select.Root value={tipoAtividade} disabled={bloqueado} onValueChange={v => {
+                setTipoAtividade(v)
+                if (v !== 'prazo' && !editouTitulo.current) setTitulo(TIPOS_SEM_CALCULO[v])
+              }}>
+                <Select.Trigger id="oab-atividade-tipo" style={{ width: '100%' }} />
+                <Select.Content>
+                  <Select.Item value="prazo">Prazo (com cálculo)</Select.Item>
+                  {Object.entries(TIPOS_SEM_CALCULO).map(([v, r]) => <Select.Item key={v} value={v}>{r} (sem cálculo de prazo)</Select.Item>)}
+                </Select.Content>
+              </Select.Root>
+            </div>
+          )}
+          {comPrazo && <div className="form-campo">
             <label className="form-campo-label" htmlFor="oab-prazo-padrao">Tipo de prazo</label>
             <BuscaPrazo id="oab-prazo-padrao" valor={prazoPadrao} disabled={bloqueado} onChange={(v) => {
               setPrazoPadrao(v); editouPrazo.current = true; setSugestoesRegra([])
@@ -255,11 +287,24 @@ export default function AtividadePublicacao({ publicacao, casoIdInicial, dataBas
             {publicacao && !sugestaoRegra && sugestao && prazoPadrao === sugestao.id && !diasExplicitos && (
               <Text size="1" color="gray">Sugerido pelo texto da publicação ({sugestao.rotulo}, {sugestao.base}). Confira: o prazo pode ser outro.</Text>
             )}
-          </div>
+          </div>}
           <div className="form-campo">
             <label className="form-campo-label" htmlFor="oab-atividade-titulo">Título</label>
-            <TextField.Root id="oab-atividade-titulo" maxLength={160} value={titulo} disabled={bloqueado} onChange={e => setTitulo(e.target.value)} />
+            <TextField.Root id="oab-atividade-titulo" maxLength={160} value={titulo} disabled={bloqueado} onChange={e => { editouTitulo.current = true; setTitulo(e.target.value) }} />
           </div>
+          {!comPrazo && (
+            <div className="aj-form-grade">
+              <div className="form-campo">
+                <label className="form-campo-label" htmlFor="oab-atividade-data">Data</label>
+                <CampoData id="oab-atividade-data" value={dataEvento} disabled={bloqueado} onChange={setDataEvento} />
+              </div>
+              <div className="form-campo">
+                <label className="form-campo-label" htmlFor="oab-atividade-hora">Hora</label>
+                <TextField.Root id="oab-atividade-hora" type="time" value={horaEvento} disabled={bloqueado} onChange={e => setHoraEvento(e.target.value)} />
+              </div>
+            </div>
+          )}
+          {comPrazo && <>
           <div className="aj-form-grade">
             <div className="form-campo">
               <label className="form-campo-label" htmlFor="oab-prazo-base">{regra === 'dje' ? 'Data de disponibilização DJEN' : regra === 'portal' ? 'Data de envio da intimação no portal' : 'Termo inicial informado'}</label>
@@ -345,6 +390,7 @@ export default function AtividadePublicacao({ publicacao, casoIdInicial, dataBas
               Revisei o termo inicial, a quantidade de dias, a regra, os feriados e as suspensões aplicáveis e confirmo a data final.
             </Flex>
           </Text>
+          </>}
           <div className="form-campo">
             <label className="form-campo-label" htmlFor="oab-atividade-responsavel">Responsável</label>
             <Select.Root value={responsavel || '__eu__'} disabled={bloqueado} onValueChange={(v) => setResponsavel(v === '__eu__' ? '' : v)}>
@@ -355,7 +401,7 @@ export default function AtividadePublicacao({ publicacao, casoIdInicial, dataBas
               </Select.Content>
             </Select.Root>
           </div>
-          {resultado && (
+          {comPrazo && resultado && (
             <details>
               <summary>Demonstrativo da contagem</summary>
               <ol className="oab-demonstrativo">
@@ -363,9 +409,9 @@ export default function AtividadePublicacao({ publicacao, casoIdInicial, dataBas
               </ol>
             </details>
           )}
-          <div>
+          {comPrazo && <div>
             <Button variant="soft" size="1" disabled={!resultado || calculando || carregandoContexto} onClick={imprimir}>Imprimir / salvar PDF</Button>
-          </div>
+          </div>}
           {erro && (
             <Callout.Root color="red" size="1">
               <Callout.Icon><AlertTriangle size={14} /></Callout.Icon>
@@ -375,7 +421,7 @@ export default function AtividadePublicacao({ publicacao, casoIdInicial, dataBas
           <Flex gap="3" mt="2" justify="end">
             <Button variant="soft" color="gray" disabled={salvando} onClick={onClose}>Cancelar</Button>
             <Button disabled={salvando || calculando || carregandoContexto || !casoId} onClick={salvar}>
-              {jaCriada ? 'Concluir atualização de status' : revisado ? 'Confirmar atividade e prazo' : 'Criar com prazo pendente de revisão'}
+              {jaCriada ? 'Concluir atualização de status' : !comPrazo ? 'Criar atividade' : revisado ? 'Confirmar atividade e prazo' : 'Criar com prazo pendente de revisão'}
             </Button>
           </Flex>
         </Flex>

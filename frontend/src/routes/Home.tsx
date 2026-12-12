@@ -12,7 +12,7 @@ import { useNavegacao } from '../api/NavegacaoContext'
 import { usePerfil } from '../api/PerfilContext'
 import { buscarJson, enviarJson } from '../api/rest'
 import { ErroMCP } from '../api/mcpClient'
-import AtividadeModal from './casos/AtividadeModal'
+import AtividadeModal, { SEM_PROCESSO } from './casos/AtividadeModal'
 import { useCasos, useNomePessoa, useRascunhos } from '../api/consultas'
 import { formatarDataSimples } from '../utils/formatadores'
 import {
@@ -649,6 +649,9 @@ function PainelHome({ abas }: { abas: ReactNode }) {
             <Dialog.Close>
               <Button variant="soft" color="gray">Cancelar</Button>
             </Dialog.Close>
+            <Button variant="soft" onClick={() => { setProcessoNovo(SEM_PROCESSO); setEscolhendoProcesso(false); setCriando(true) }}>
+              Sem processo
+            </Button>
             <Button
               disabled={!processoNovo}
               onClick={() => { if (processoNovo) { setEscolhendoProcesso(false); setCriando(true) } }}
