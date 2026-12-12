@@ -7,6 +7,7 @@ import { useCliente } from './api/ClienteContext'
 import { useCasos, useClientes } from './api/consultas'
 import { ErroMCP } from './api/mcpClient'
 import { enviarJson } from './api/rest'
+import { SEM_PROCESSO } from './routes/casos/AtividadeModal'
 import { interpretar, type TipoAnotacao } from './utils/anotarRapido'
 import { formatarNomeExibicao, tituloProcesso } from './utils/formatadores'
 
@@ -54,7 +55,8 @@ export default function AnotarRapido() {
   const tipo = edicoes.tipo ?? lido.tipo
   const data = edicoes.data ?? lido.data
   const hora = edicoes.hora ?? lido.hora
-  const casoId = edicoes.casoId ?? lido.casoId ?? ''
+  // Sem processo escolhido, a anotação vira atividade sem processo (dá para vincular depois).
+  const casoId = edicoes.casoId ?? lido.casoId ?? SEM_PROCESSO
   const caso = casos.find(c => c.id === casoId)
   const candidatos = lido.candidatos.length > 1 ? casos.filter(c => lido.candidatos.includes(c.id)) : []
 
@@ -67,14 +69,13 @@ export default function AnotarRapido() {
 
   async function salvar() {
     if (!titulo.trim()) { setErro('Escreva o que precisa ser feito.'); return }
-    if (!casoId) { setErro('Escolha o processo da atividade.'); return }
     setSalvando(true)
     setErro(null)
     try {
       await enviarJson(cliente, `/casos/${encodeURIComponent(casoId)}/atividades`, {
         tipo, titulo: titulo.trim(), data: data || null, hora: hora || null, responsavel: null, observacoes: null,
       })
-      avisar({ tipo: 'sucesso', texto: `Atividade criada${caso?.titulo ? ` em “${tituloProcesso(caso.titulo)}”` : ''}.` })
+      avisar({ tipo: 'sucesso', texto: `Atividade criada${caso?.titulo ? ` em “${tituloProcesso(caso.titulo)}”` : casoId === SEM_PROCESSO ? ' sem processo' : ''}.` })
       fechar()
     } catch (e) {
       setErro(e instanceof ErroMCP ? e.message : 'Não foi possível salvar. Tente de novo.')
@@ -127,10 +128,11 @@ export default function AnotarRapido() {
                 <TextField.Root id="anotar-hora" type="time" value={hora} onChange={e => setEdicoes(x => ({ ...x, hora: e.target.value }))} />
               </div>
               <div className="form-campo">
-                <label className="form-campo-label" id="anotar-caso-rotulo">Processo <span className="aj-obrigatorio" aria-hidden="true">*</span></label>
-                <Select.Root value={casoId || undefined} onValueChange={v => setEdicoes(x => ({ ...x, casoId: v }))}>
+                <label className="form-campo-label" id="anotar-caso-rotulo">Processo</label>
+                <Select.Root value={casoId} onValueChange={v => setEdicoes(x => ({ ...x, casoId: v }))}>
                   <Select.Trigger aria-labelledby="anotar-caso-rotulo" placeholder="Escolha o processo" style={{ width: '100%' }} />
                   <Select.Content>
+                    <Select.Item value={SEM_PROCESSO}>Sem processo</Select.Item>
                     {(candidatos.length ? candidatos : casos).map(c => (
                       <Select.Item key={c.id} value={c.id}>
                         {tituloProcesso(c.titulo || 'Sem título')}{c.cliente ? ` · ${formatarNomeExibicao(c.cliente)}` : ''}
@@ -141,7 +143,7 @@ export default function AnotarRapido() {
               </div>
             </div>
             {candidatos.length > 1 && !edicoes.casoId && (
-              <Text size="1" color="gray">Mais de um processo combina com o texto; escolha um da lista.</Text>
+              <Text size="1" color="gray">Mais de um processo combina com o texto; escolha um da lista ou deixe sem processo.</Text>
             )}
             {erro && (
               <Callout.Root color="red" size="1" role="alert">
