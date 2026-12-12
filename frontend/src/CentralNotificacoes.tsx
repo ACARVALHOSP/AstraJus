@@ -6,6 +6,9 @@ import { useCliente } from './api/ClienteContext'
 import { useNavegacao } from './api/NavegacaoContext'
 import type { ClienteMCP } from './api/mcpClient'
 import { useNotificacoes, type Notificacao } from './useNotificacoes'
+import { buscarJson } from './api/rest'
+import AtividadeModal, { SEM_PROCESSO } from './routes/casos/AtividadeModal'
+import type { Atividade } from './routes/casos/AtividadesCaso'
 
 export default function CentralNotificacoes() {
   const { cliente } = useCliente()
@@ -17,6 +20,8 @@ function PainelNotificacoes({ cliente }: { cliente: ClienteMCP | null }) {
   const { irPara } = useNavegacao()
   const [aberta, setAberta] = useState(false)
   const [somenteNaoLidas, setSomenteNaoLidas] = useState(false)
+  // Atividade sem processo não tem página de processo: abre direto no modal.
+  const [avulsa, setAvulsa] = useState<Atividade | null>(null)
   const { itens, naoLidas, cursor, carregando, carregou, erro, acaoPendente, carregar, marcarLida, marcarTodas, confirmarCiencia, buscarDestino } = useNotificacoes(cliente, aberta, somenteNaoLidas)
   const ocupado = carregando || acaoPendente !== null
   const rotulo = !cliente ? 'Conecte-se para consultar notificações' : naoLidas === null ? 'Contagem indisponível' : `${naoLidas} não lidas`
@@ -30,6 +35,12 @@ function PainelNotificacoes({ cliente }: { cliente: ClienteMCP | null }) {
     if (destino.tipo === 'publicacoes_monitoradas') irPara('publicacoes-oab')
     else if (destino.tipo === 'processos_a_confirmar') irPara('casos')
     else if (destino.tipo === 'documentos') irPara('documentos')
+    else if (destino.tipo === 'atividade' && destino.caso_id === SEM_PROCESSO) {
+      const { atividades } = await buscarJson<{ atividades: Atividade[] }>(cliente, `/casos/${SEM_PROCESSO}/atividades`)
+      const achada = atividades.find(a => String(a.id) === String(destino.atividade_id))
+      if (achada) setAvulsa({ ...achada, id: String(achada.id) })
+      else irPara('atividades')
+    }
     else irPara('casos', {
       id: destino.caso_id,
       aba: destino.tipo === 'atividade' ? 'atividades' : destino.tipo === 'movimentos_processo' ? 'movimentacoes' : destino.tipo === 'processo' ? 'cadastro' : 'publicacoes',
@@ -38,6 +49,7 @@ function PainelNotificacoes({ cliente }: { cliente: ClienteMCP | null }) {
   }
 
   return (
+    <>
     <Popover.Root open={aberta} onOpenChange={setAberta}>
       <Popover.Trigger>
         <IconButton className="aj-ib" variant="ghost" aria-label={`Notificações: ${rotulo}`}>
@@ -110,5 +122,7 @@ function PainelNotificacoes({ cliente }: { cliente: ClienteMCP | null }) {
         </Flex>
       </Popover.Content>
     </Popover.Root>
+    {avulsa && <AtividadeModal open casoId={SEM_PROCESSO} atividade={avulsa} onClose={() => setAvulsa(null)} onSalva={() => setAvulsa(null)} />}
+    </>
   )
 }

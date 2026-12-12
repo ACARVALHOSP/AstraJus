@@ -234,6 +234,15 @@ class NotificacoesTest(unittest.TestCase):
         envio.assert_called_once()
         self.assertEqual(self.chamar('bia')[1]['nao_lidas'], 1)
 
+    def test_delegacao_de_atividade_sem_processo_aparece_e_abre(self):
+        status, ativ = self.chamar('ana', 'POST', f"/casos/{db.CASO_SEM_PROCESSO}/atividades", {'titulo': 'Reunião avulsa', 'responsavel': self.usuarios['bia']})
+        self.assertEqual(status, 201)
+        feed = self.chamar('bia')[1]
+        self.assertEqual(feed['nao_lidas'], 1)
+        item = feed['notificacoes'][0]
+        self.assertEqual(item['destino'], {'tipo': 'atividade', 'caso_id': db.CASO_SEM_PROCESSO, 'atividade_id': ativ['id']})
+        self.assertEqual(self.repo.destino(self.usuarios['bia'], item['id'])['caso_id'], db.CASO_SEM_PROCESSO)
+
     def test_captura_oab_encaminha_titular_e_captura_manual_nao_notifica(self):
         bruto = {'hash': 'capturada-1', 'numero_processo': '00000000000000000000'}
         with mock.patch.object(server, '_extrair_publicacao_djen', return_value=bruto):
