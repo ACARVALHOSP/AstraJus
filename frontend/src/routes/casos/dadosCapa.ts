@@ -162,6 +162,6 @@ export function sugerirFase(capa: { classe?: string | null; grau?: string | null
   if (evolucao) return { fase: 'Cumprimento de sentença', motivo: `pela movimentação "${evolucao.nome}"` }
   const transito = movs.find(m => /transit/.test(semAcentoFase(m.nome)))
   if (transito) return { fase: 'Cumprimento de sentença', motivo: `trânsito em julgado${transito.dataHora ? ` em ${transito.dataHora.slice(8, 10)}/${transito.dataHora.slice(5, 7)}/${transito.dataHora.slice(0, 4)}` : ''}; confira se já há cumprimento` }
-  if (classe && (grau === 'G1' || grau === 'JE' || !grau)) return { fase: 'Conhecimento', motivo: 'pela classe, sem sentença transitada' }
+  if (classe && (grau === 'G1' || grau === 'JE' || !grau)) return { fase: 'Conhecimento', motivo: 'pela classe; as movimentações não mostram trânsito em julgado' }
   return null
 }
