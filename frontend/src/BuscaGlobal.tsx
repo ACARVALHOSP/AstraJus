@@ -6,7 +6,7 @@ import { useCliente } from './api/ClienteContext'
 import { useNavegacao } from './api/NavegacaoContext'
 import { usePerfil } from './api/PerfilContext'
 import { useCasos, useClientes } from './api/consultas'
-import { formatarNomeExibicao, formatarNumeroCNJ } from './utils/formatadores'
+import { formatarNomeExibicao, formatarNumeroCNJ, tituloProcesso } from './utils/formatadores'
 
 type ClienteOpcao = { id: string; nome?: string; cpf_cnpj?: string; perfil?: string }
 type Pagina = { id: string; label: string; grupo: string }
@@ -122,7 +122,7 @@ export default function BuscaGlobal({ paginas = [] }: { paginas?: Pagina[] }) {
                 className="aj-busca-item"
                 onClick={() => { setTermo(''); irPara('casos', { id: c.id }) }}
               >
-                {formatarNomeExibicao(c.titulo || '(sem título)')}<Text size="1" color="gray"> · {c.processos?.[0] ? formatarNumeroCNJ(c.processos[0]) : 'Processo'}</Text>
+                {tituloProcesso(c.titulo || '(sem título)')}<Text size="1" color="gray"> · {c.processos?.[0] ? formatarNumeroCNJ(c.processos[0]) : 'Processo'}</Text>
               </button>
             </Popover.Close>
           ))}

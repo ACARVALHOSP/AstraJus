@@ -33,8 +33,24 @@ def precisa_normalizar(nome: str | None) -> bool:
     return bool(letras) and (all(c.isupper() for c in letras) or all(c.islower() for c in letras))
 
 
+# O DJEN cola o documento do MEI ao nome: "12.345.678 FULANA" (raiz do CNPJ) ou "FULANA 12345678909"
+# (CPF). Vale para cada parte de um título ("A / B X C").
+_SEP_PARTE = r"(?:^|(?<=\s/\s)|(?<=\s[xX]\s))"
+_FIM_PARTE = r"(?=$|\s/\s|\s[xX]\s)"
+_DOC_INICIO = re.compile(_SEP_PARTE + r"\d{2}\.\d{3}\.\d{3}(?:/\d{4}-\d{2})?\s+(?=\D)")
+_DOC_FIM = re.compile(r"\s+(?:\d{11}|\d{3}\.\d{3}\.\d{3}-\d{2}|\d{14}|\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2})" + _FIM_PARTE)
+
+
+def sem_documento(nome: str | None) -> str | None:
+    """Tira CPF/CNPJ grudado no início ou no fim do nome (de cada parte, num título)."""
+    if not nome:
+        return nome
+    return _DOC_FIM.sub("", _DOC_INICIO.sub("", nome)).strip() or nome
+
+
 def normalizar(nome: str | None, excecoes: list[str] | tuple[str, ...] = ()) -> str | None:
-    """"MARIA DA SILVA" -> "Maria da Silva". Nome em caixa mista (ou sem letras) volta igual."""
+    """"MARIA DA SILVA" -> "Maria da Silva", sem CPF/CNPJ grudado. Caixa mista (ou sem letras) só perde o documento."""
+    nome = sem_documento(nome)
     if not nome or not precisa_normalizar(nome):
         return nome
     primeira = True

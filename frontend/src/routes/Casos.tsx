@@ -8,7 +8,7 @@ import { useNavegacao } from '../api/NavegacaoContext'
 import { useModulos } from '../api/ModulosContext'
 import { usePerfil } from '../api/PerfilContext'
 import { buscarJson } from '../api/rest'
-import { formatarNomeExibicao, formatarNumeroCNJ } from '../utils/formatadores'
+import { formatarNumeroCNJ, tituloProcesso } from '../utils/formatadores'
 import ListaCasos, { type Caso } from './casos/ListaCasos'
 import CadastroCaso from './casos/CadastroCaso'
 import AtividadesCaso from './casos/AtividadesCaso'
@@ -55,7 +55,7 @@ export default function Casos() {
   const [polosEditados, setPolosEditados] = useState<{ id: string; polos: PoloCliente[] } | null>(null)
   const polosAtuais = polosEditados?.id === casoId ? polosEditados.polos : resumo?.polos
   // Após trocar clientes, o cadastro recarregado traz os polos novos; o valor editado fica obsoleto.
-  const aoCarregarCaso = (caso: Caso) => { setPolosEditados(null); setResumo(caso); setTitulo(caso.titulo ? formatarNomeExibicao(caso.titulo) : '(sem título)') }
+  const aoCarregarCaso = (caso: Caso) => { setPolosEditados(null); setResumo(caso); setTitulo(caso.titulo ? tituloProcesso(caso.titulo) : '(sem título)') }
   const faixaAbas = useRef<HTMLDivElement>(null)
 
   const versaoLida = useRef(-1)
@@ -163,7 +163,7 @@ export default function Casos() {
               casoId={casoId}
               polos={polosAtuais}
               onCarregado={aoCarregarCaso}
-              onSalvo={(caso) => { setResumo(caso); setTitulo(caso.titulo ? formatarNomeExibicao(caso.titulo) : '(sem título)') }}
+              onSalvo={(caso) => { setResumo(caso); setTitulo(caso.titulo ? tituloProcesso(caso.titulo) : '(sem título)') }}
               onExcluido={() => setCasoId(null)}
               onMovimentacoes={() => setAbaSelecionada('movimentacoes')}
             />

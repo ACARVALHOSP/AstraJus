@@ -1,4 +1,4 @@
-import { formatarDataSimples, formatarNomeExibicao } from '../../utils/formatadores'
+import { formatarDataSimples, formatarNomeExibicao, resumirPartes } from '../../utils/formatadores'
 import { formatarData } from '../../utils/listasRapidas'
 import type { Triagem } from './triagem'
 import type { DestinoPublicacao } from '../../utils/polos'
@@ -29,7 +29,7 @@ export function polosPublicacao(p: PublicacaoOab): { ativo: string[]; passivo: s
 }
 export function nomePublicacao(p: PublicacaoOab): string {
   const { ativo, passivo } = polosPublicacao(p)
-  const a = ativo.join(' / '), pa = passivo.join(' / ')
+  const a = resumirPartes(ativo), pa = resumirPartes(passivo)
   if (a && pa) return `${a} x ${pa}`
   return [a && `Polo ativo: ${a}`, pa && `Polo passivo: ${pa}`].filter(Boolean).join(' · ') || 'Partes não informadas'
 }

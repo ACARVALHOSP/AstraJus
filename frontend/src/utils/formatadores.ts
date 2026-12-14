@@ -56,6 +56,27 @@ export function formatarNomeExibicao(valor: unknown): string {
     .replace(/\bS\/a\b/g, 'S/A')
 }
 
+/** Regra das partes (títulos, listas, cartões, seletores e rótulos de acessibilidade): por polo, até
+ *  MAX_PARTES_POR_POLO aparecem todas; acima disso, uma parte e "e mais N". A parte em `destaque` (o cliente)
+ *  é a que fica à vista. A lista completa fica na capa do processo e no detalhe da publicação. */
+export const MAX_PARTES_POR_POLO = 2
+const chaveNome = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase()
+export function resumirPartes(nomes: readonly string[], destaque: readonly string[] = []): string {
+  const lista = nomes.map(n => n.trim()).filter(Boolean)
+  if (lista.length <= MAX_PARTES_POR_POLO) return lista.join(' / ')
+  const alvo = new Set(destaque.map(chaveNome))
+  const vista = lista.find(n => alvo.has(chaveNome(n))) ?? lista[0]
+  return `${vista} e mais ${lista.length - 1}`
+}
+
+/** Título de processo ("A / B x C") formatado e resumido pela regra das partes. */
+export function tituloProcesso(titulo: unknown): string {
+  const t = formatarNomeExibicao(titulo).trim()
+  const lado = (s: string) => resumirPartes(s.split(/\s+\/\s+/))
+  const sep = /\s+x\s+/i.exec(t)
+  return sep ? `${lado(t.slice(0, sep.index))} x ${lado(t.slice(sep.index + sep[0].length))}` : lado(t)
+}
+
 export function formatarDdMmAaaa(data: Date): string {
   const dia = String(data.getDate()).padStart(2, '0')
   const mes = String(data.getMonth() + 1).padStart(2, '0')

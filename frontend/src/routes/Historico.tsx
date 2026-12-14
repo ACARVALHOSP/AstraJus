@@ -28,7 +28,7 @@ import {
   type Favorito,
   type ItemHistorico,
 } from '../utils/listasRapidas'
-import { dataCurta, diasEntreDatas, isoLocal, formatarNomeExibicao, formatarNumeroCNJ } from '../utils/formatadores'
+import { dataCurta, diasEntreDatas, formatarNomeExibicao, formatarNumeroCNJ, isoLocal, tituloProcesso } from '../utils/formatadores'
 import { useEstreita } from '../utils/useEstreita'
 import './casos/lista-casos.scss'
 import './historico/historico.scss'
@@ -168,7 +168,7 @@ export default function Historico() {
 
   function estrela(c: Caso) {
     return (
-      <IconButton variant="ghost" size="1" color="amber" aria-pressed aria-label={`Remover ${c.titulo || 'processo'} dos favoritos`} onClick={() => tirarCasoDosFavoritos(c.id)}>
+      <IconButton variant="ghost" size="1" color="amber" aria-pressed aria-label={`Remover ${tituloProcesso(c.titulo) || 'processo'} dos favoritos`} onClick={() => tirarCasoDosFavoritos(c.id)}>
         <Star size={16} fill="currentColor" />
       </IconButton>
     )
@@ -256,7 +256,7 @@ export default function Historico() {
                     <li key={c.id} className="hist-cartao">
                       <Flex align="start" gap="2">
                         <div style={{ flex: 1, minWidth: 0 }}>
-                          <div className="hist-titulo">{formatarNomeExibicao(c.titulo) || '(sem título)'}</div>
+                          <div className="hist-titulo">{tituloProcesso(c.titulo) || '(sem título)'}</div>
                           {nomeCliente(c.cliente_id) && <div className="casos-secundario">{nomeCliente(c.cliente_id)}</div>}
                         </div>
                         {estrela(c)}
@@ -402,7 +402,7 @@ function TabelaProcessosFavoritos({
       header: 'Título',
       cell: ({ row }) => (
         <>
-          <button type="button" className="hist-link" onClick={() => onAbrir(row.original.id)}>{formatarNomeExibicao(row.original.titulo) || '(sem título)'}</button>
+          <button type="button" className="hist-link" onClick={() => onAbrir(row.original.id)}>{tituloProcesso(row.original.titulo) || '(sem título)'}</button>
           {nomeCliente(row.original.cliente_id) && <div className="casos-secundario">{nomeCliente(row.original.cliente_id)}</div>}
         </>
       ),

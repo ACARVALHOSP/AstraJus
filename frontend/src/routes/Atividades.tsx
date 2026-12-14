@@ -22,7 +22,7 @@ import { useNavegacao } from '../api/NavegacaoContext'
 import { useFiltrosUrl } from '../api/useFiltrosUrl'
 import { ErroMCP } from '../api/mcpClient'
 import { buscarJson, enviarJson } from '../api/rest'
-import { formatarNomeExibicao, formatarNumeroCNJ } from '../utils/formatadores'
+import { formatarNomeExibicao, formatarNumeroCNJ, tituloProcesso } from '../utils/formatadores'
 import { useEstreita } from '../utils/useEstreita'
 import {
   BarraLoteFlutuante,
@@ -266,7 +266,7 @@ export default function Atividades() {
   const seloStatus = (a: Atividade) => <Badge color={COR_STATUS[a.status] ?? 'gray'} variant="soft" radius="full">{ROTULO_STATUS[a.status] ?? a.status}</Badge>
   const atrasada = (a: Atividade) => a.status !== 'concluida' && grupoDe(a, hoje) === 'atrasadas'
   const processoNumero = (a: Atividade) => formatarNumeroCNJ(a.caso.processos?.[0] ?? '')
-  const tituloProcesso = (a: Atividade) => a.caso_id === SEM_PROCESSO ? 'Sem processo' : formatarNomeExibicao(a.caso.titulo) || 'Processo sem título'
+  const processoDaAtividade = (a: Atividade) => a.caso_id === SEM_PROCESSO ? 'Sem processo' : tituloProcesso(a.caso.titulo) || 'Processo sem título'
 
   const viewsPadrao: ViewPadrao[] = [
     { id: 'atrasadas', rotulo: 'Atrasadas', contagem: situacao === 'abertas' ? contagem.atrasadas : undefined, alerta: true },
@@ -310,7 +310,7 @@ export default function Atividades() {
       meta: { className: 'atividades-col-processo' } satisfies ColunaMeta,
       cell: ({ row }) => (
         <>
-          <button type="button" className="atividades-link" title={tituloProcesso(row.original)} onClick={() => abrirProcesso(row.original)}>{tituloProcesso(row.original)}</button>
+          <button type="button" className="atividades-link" title={processoDaAtividade(row.original)} onClick={() => abrirProcesso(row.original)}>{processoDaAtividade(row.original)}</button>
           {processoNumero(row.original) && <div className="atividades-secundario td-mono">{processoNumero(row.original)}</div>}
         </>
       ),
@@ -355,7 +355,7 @@ export default function Atividades() {
           <div className="td-painel-grade">
             <div>
               <div className="td-painel-rotulo">Processo</div>
-              <button type="button" className="atividades-link" onClick={() => abrirProcesso(a)}>{tituloProcesso(a)}</button>
+              <button type="button" className="atividades-link" onClick={() => abrirProcesso(a)}>{processoDaAtividade(a)}</button>
               {processoNumero(a) && <div className="atividades-secundario td-mono">{processoNumero(a)}</div>}
             </div>
             <div>
@@ -506,7 +506,7 @@ export default function Atividades() {
                             <Text size="1" color="gray">{a.responsavel ? nomePessoa(a.responsavel) : 'Sem responsável'}</Text>
                           </Flex>
                           <Text as="p" size="3" weight="bold">{formatarNomeExibicao(a.titulo)}</Text>
-                          <button type="button" className="atividades-link" title={tituloProcesso(a)} onClick={() => abrirProcesso(a)}>{tituloProcesso(a)}</button>
+                          <button type="button" className="atividades-link" title={processoDaAtividade(a)} onClick={() => abrirProcesso(a)}>{processoDaAtividade(a)}</button>
                           <Flex gap="2" mt="1">{acaoPrincipal(a, true)}{menu(a)}</Flex>
                         </div>
                       </li>

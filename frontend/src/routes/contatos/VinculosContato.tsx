@@ -6,7 +6,7 @@ import { AlertTriangle, Info } from 'lucide-react'
 import { useCliente } from '../../api/ClienteContext'
 import { useNavegacao } from '../../api/NavegacaoContext'
 import { useCasos, useLancamentos } from '../../api/consultas'
-import { formatarDataSimples, formatarMoeda, formatarNomeExibicao, formatarNumeroCNJ } from '../../utils/formatadores'
+import { formatarDataSimples, formatarMoeda, formatarNomeExibicao, formatarNumeroCNJ, tituloProcesso } from '../../utils/formatadores'
 import type { Caso } from '../casos/ListaCasos'
 import { COR_POLO, ROTULO_POLO } from '../../utils/polos'
 
@@ -47,7 +47,7 @@ export default function VinculosContato({ clienteId, tipo }: { clienteId: string
   ]
 
   function linkProcesso(caso: Caso) {
-    return <TextoTabela texto={formatarNomeExibicao(caso.titulo) || 'Processo sem título'} onClick={() => irPara('casos', { id: caso.id })} />
+    return <TextoTabela texto={tituloProcesso(caso.titulo) || 'Processo sem título'} onClick={() => irPara('casos', { id: caso.id })} />
   }
 
   return (

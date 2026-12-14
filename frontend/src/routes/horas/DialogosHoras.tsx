@@ -4,7 +4,7 @@ import { useCliente } from '../../api/ClienteContext'
 import { useNomePessoa } from '../../api/consultas'
 import { ErroMCP } from '../../api/mcpClient'
 import { enviarJson } from '../../api/rest'
-import { formatarMoeda, formatarNomeExibicao } from '../../utils/formatadores'
+import { formatarMoeda, formatarNomeExibicao, tituloProcesso } from '../../utils/formatadores'
 import { diaLocal } from '../home/dados'
 import { somarDiasIso } from '../home/risco'
 import { formatarDuracao, lerDuracao, type Horas } from './dados'
@@ -17,7 +17,7 @@ function SeletorProcesso({ valor, onChange, casos, id }: { valor: string; onChan
     <Select.Root value={valor || undefined} onValueChange={onChange}>
       <Select.Trigger id={id} placeholder="Escolha o processo" style={{ width: '100%' }} />
       <Select.Content>
-        {casos.map(c => <Select.Item key={c.id} value={c.id}>{formatarNomeExibicao(c.titulo) || '(sem título)'}</Select.Item>)}
+        {casos.map(c => <Select.Item key={c.id} value={c.id}>{tituloProcesso(c.titulo) || '(sem título)'}</Select.Item>)}
       </Select.Content>
     </Select.Root>
   )

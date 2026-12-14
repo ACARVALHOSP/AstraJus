@@ -13,7 +13,7 @@ import { useNavegacao } from '../api/NavegacaoContext'
 import { useFiltrosUrl } from '../api/useFiltrosUrl'
 import { usePerfil } from '../api/PerfilContext'
 import { buscarJson, enviarJson } from '../api/rest'
-import { formatarDataSimples, formatarMoeda, formatarNomeExibicao } from '../utils/formatadores'
+import { formatarDataSimples, formatarMoeda, formatarNomeExibicao, tituloProcesso } from '../utils/formatadores'
 import { baixarCsv } from '../utils/csv'
 import {
   BarraLoteFlutuante,
@@ -121,7 +121,7 @@ export default function HorasPagina() {
   async function pararCronometro() {
     try {
       const r = await enviarJson<{ horas: Horas & { limitado?: boolean } }>(cliente, '/horas/cronometro/parar', {}, 'POST')
-      avisar({ texto: `${formatarDuracao(r.horas.minutos)} lançadas em “${formatarNomeExibicao(r.horas.caso_titulo)}”.${r.horas.limitado ? ' O cronômetro ficou ligado por mais de 24 h; o tempo foi limitado a 24 h. Corrija se precisar.' : ''}` })
+      avisar({ texto: `${formatarDuracao(r.horas.minutos)} lançadas em “${tituloProcesso(r.horas.caso_titulo)}”.${r.horas.limitado ? ' O cronômetro ficou ligado por mais de 24 h; o tempo foi limitado a 24 h. Corrija se precisar.' : ''}` })
       recarregar()
     } catch (e) {
       avisar({ tipo: 'erro', texto: e instanceof Error ? e.message : 'Não foi possível parar o cronômetro.' })
@@ -238,7 +238,7 @@ export default function HorasPagina() {
       header: 'Processo',
       cell: ({ row }) => (
         <>
-          <Button variant="ghost" size="2" onClick={() => irPara('casos', { id: row.original.caso_id })}>{formatarNomeExibicao(row.original.caso_titulo) || '(sem título)'}</Button>
+          <Button variant="ghost" size="2" onClick={() => irPara('casos', { id: row.original.caso_id })}>{tituloProcesso(row.original.caso_titulo) || '(sem título)'}</Button>
           {row.original.descricao && <Text as="div" size="1" color="gray">{row.original.descricao}</Text>}
         </>
       ),
@@ -293,7 +293,7 @@ export default function HorasPagina() {
             <Badge color={sit.cor} variant="soft">{sit.texto}</Badge>
             <Text size="1" color="gray">{formatarDataSimples(h.data)}</Text>
           </Flex>
-          <Text size="3" weight="bold">{formatarNomeExibicao(h.caso_titulo) || '(sem título)'}</Text>
+          <Text size="3" weight="bold">{tituloProcesso(h.caso_titulo) || '(sem título)'}</Text>
           <Text size="2" color="gray">{nomePessoa(h.usuario)}</Text>
         </Flex>
 
@@ -360,7 +360,7 @@ export default function HorasPagina() {
           <Callout.Text>
             <Flex gap="3" align="center" wrap="wrap">
               <strong style={{ fontVariantNumeric: 'tabular-nums', fontSize: '1.1rem' }}>{formatarRelogio(segundos)}</strong>
-              <span>{formatarNomeExibicao(cronometro.caso_titulo) || '(processo)'}{cronometro.descricao ? ` · ${cronometro.descricao}` : ''}</span>
+              <span>{tituloProcesso(cronometro.caso_titulo) || '(processo)'}{cronometro.descricao ? ` · ${cronometro.descricao}` : ''}</span>
               <Button size="1" onClick={() => void pararCronometro()}><Square size={12} aria-hidden="true" />Parar e lançar</Button>
               <Button size="1" variant="soft" color="gray" onClick={() => void descartarCronometro()}>Descartar</Button>
             </Flex>
@@ -432,7 +432,7 @@ export default function HorasPagina() {
         <Flex direction="column" gap="1"><Text size="1" color="gray">Processo</Text>
           <Select.Root value={filtros.casoId || TODOS} onValueChange={v => mudarFiltro({ casoId: v === TODOS ? '' : v })}>
             <Select.Trigger aria-label="Filtrar por processo" />
-            <Select.Content><Select.Item value={TODOS}>Todos os processos</Select.Item>{casos.map(c => <Select.Item key={c.id} value={c.id}>{formatarNomeExibicao(c.titulo) || '(sem título)'}</Select.Item>)}</Select.Content>
+            <Select.Content><Select.Item value={TODOS}>Todos os processos</Select.Item>{casos.map(c => <Select.Item key={c.id} value={c.id}>{tituloProcesso(c.titulo) || '(sem título)'}</Select.Item>)}</Select.Content>
           </Select.Root></Flex>
         <Flex direction="column" gap="1"><Text size="1" color="gray">Situação</Text>
           <Select.Root value={filtros.status} onValueChange={v => mudarFiltro({ status: v as StatusFiltro })}>

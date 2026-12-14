@@ -13,7 +13,7 @@ import { useFiltrosUrl } from '../api/useFiltrosUrl'
 import { usePerfil } from '../api/PerfilContext'
 import { ErroMCP } from '../api/mcpClient'
 import { buscarJson, enviarJson } from '../api/rest'
-import { formatarNomeExibicao } from '../utils/formatadores'
+import { tituloProcesso } from '../utils/formatadores'
 import { useEstreita } from '../utils/useEstreita'
 import AtividadeModal, { SEM_PROCESSO } from './casos/AtividadeModal'
 import CalculadoraPrazo from './publicacoes-oab/AtividadePublicacao'
@@ -145,7 +145,7 @@ export default function Agenda() {
     if (!comData.length) { avisar({ tipo: 'info', texto: 'Não há atividades neste período para exportar.' }); return }
     const ics = gerarIcs(comData.map(a => ({
       id: `${a.caso_id}-${a.id}`, titulo: a.titulo, data: a.data!, hora: a.hora, tipo: ROTULO_TIPO[a.tipo] ?? a.tipo,
-      descricao: [formatarNomeExibicao(a.caso?.titulo), a.responsavel && `Responsável: ${nomePessoa(a.responsavel)}`, observacoesLegiveis(a.observacoes)].filter(Boolean).join('\n'),
+      descricao: [tituloProcesso(a.caso?.titulo), a.responsavel && `Responsável: ${nomePessoa(a.responsavel)}`, observacoesLegiveis(a.observacoes)].filter(Boolean).join('\n'),
     })))
     const link = document.createElement('a')
     link.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar;charset=utf-8' }))
@@ -178,7 +178,7 @@ export default function Agenda() {
       onDragEnd={() => { setArrastando(null); setSobre(null) }}
       className={`aj-ag-chip aj-ag-chip--${COR_TIPO[a.tipo] ?? 'gray'}${a.status === 'concluida' ? ' aj-ag-chip--feita' : ''}`}
       onClick={(e) => { e.stopPropagation(); abrir(a) }}
-      title={`${ROTULO_TIPO[a.tipo] ?? a.tipo}: ${a.titulo}${a.caso?.titulo ? ` — ${formatarNomeExibicao(a.caso.titulo)}` : ''}`}>
+      title={`${ROTULO_TIPO[a.tipo] ?? a.tipo}: ${a.titulo}${a.caso?.titulo ? ` — ${tituloProcesso(a.caso.titulo)}` : ''}`}>
       {hora(a) && <b>{hora(a)}</b>} {a.titulo}
     </button>
   )
@@ -289,7 +289,7 @@ export default function Agenda() {
                 </Flex>
                 <button type="button" className="aj-ag-titulo-item" onClick={() => abrir(a)}>{a.titulo}</button>
                 <Text as="p" size="2" color="gray">
-                  {a.caso?.titulo ? formatarNomeExibicao(a.caso.titulo) : 'Processo'}{a.responsavel ? ` · ${nomePessoa(a.responsavel)}` : ''}
+                  {a.caso?.titulo ? tituloProcesso(a.caso.titulo) : 'Processo'}{a.responsavel ? ` · ${nomePessoa(a.responsavel)}` : ''}
                 </Text>
               </div>
               {a.caso_id !== SEM_PROCESSO && <Button variant="ghost" size="1" onClick={() => irPara('casos', { id: a.caso_id, aba: 'atividades', atividadeId: a.id })}>Abrir processo</Button>}
@@ -315,7 +315,7 @@ export default function Agenda() {
               {vendo.data ? `${dataCurta(vendo.data.slice(0, 10))}${hora(vendo) ? ` às ${hora(vendo)}` : ' · dia todo'}` : 'Sem data'}
             </Dialog.Description>
             <Flex direction="column" gap="1" mt="3">
-              <Text size="2"><b>Processo:</b> {vendo.caso_id === SEM_PROCESSO ? 'Sem processo' : vendo.caso?.titulo ? formatarNomeExibicao(vendo.caso.titulo) : vendo.caso_id}</Text>
+              <Text size="2"><b>Processo:</b> {vendo.caso_id === SEM_PROCESSO ? 'Sem processo' : vendo.caso?.titulo ? tituloProcesso(vendo.caso.titulo) : vendo.caso_id}</Text>
               {vendo.responsavel && <Text size="2"><b>Responsável:</b> {nomePessoa(vendo.responsavel)}</Text>}
               {observacoesLegiveis(vendo.observacoes) && <Text size="2" style={{ whiteSpace: 'pre-wrap' }}><b>Observações:</b> {observacoesLegiveis(vendo.observacoes)}</Text>}
             </Flex>

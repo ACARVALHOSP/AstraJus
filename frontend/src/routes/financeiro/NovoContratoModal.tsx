@@ -9,7 +9,7 @@ import { useCliente } from '../../api/ClienteContext'
 import { useCasos, useClientes } from '../../api/consultas'
 import { ErroMCP } from '../../api/mcpClient'
 import { buscarJson, enviarJson, requisitar } from '../../api/rest'
-import { formatarDataSimples, formatarMoeda, formatarNomeExibicao } from '../../utils/formatadores'
+import { formatarDataSimples, formatarMoeda, formatarNomeExibicao, tituloProcesso } from '../../utils/formatadores'
 import {
   FORM_CONTRATO_VAZIO, dataValida, formDeContrato, reaisDeTexto, somaParcelas, validarContrato,
   type Contrato, type FormContrato,
@@ -360,7 +360,7 @@ export default function NovoContratoModal({ open, contrato, clienteInicial, onCl
                   <Select.Content>
                     <Select.Item value="__sem__">Sem processo</Select.Item>
                     {processosDoCliente.map(c => (
-                      <Select.Item key={c.id} value={c.id}>{formatarNomeExibicao(c.titulo || 'Sem título')}</Select.Item>
+                      <Select.Item key={c.id} value={c.id}>{tituloProcesso(c.titulo || 'Sem título')}</Select.Item>
                     ))}
                   </Select.Content>
                 </Select.Root>

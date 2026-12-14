@@ -6,7 +6,7 @@ import { useAvisos } from '../../Avisos'
 import { useCliente } from '../../api/ClienteContext'
 import { useNomePessoa, useRascunhos, type Rascunho } from '../../api/consultas'
 import { enviarJson } from '../../api/rest'
-import { formatarNomeExibicao, formatarNumeroCNJ } from '../../utils/formatadores'
+import { formatarNumeroCNJ, tituloProcesso } from '../../utils/formatadores'
 
 /** Processos que o sistema criou sozinho a partir de publicações (autocadastro) e que esperam confirmação. Some quando não há nenhum. */
 export default function ProcessosAConfirmar({ onAbrir }: { onAbrir: (id: string) => void }) {
@@ -43,7 +43,7 @@ export default function ProcessosAConfirmar({ onAbrir }: { onAbrir: (id: string)
             <li key={r.id} style={{ padding: '8px 0', borderTop: '1px solid var(--gray-5)' }}>
               <Flex justify="between" align="center" gap="3" wrap="wrap">
                 <div>
-                  <Text as="div" size="2" weight="bold">{formatarNomeExibicao(r.titulo) || 'Processo sem título'}</Text>
+                  <Text as="div" size="2" weight="bold">{tituloProcesso(r.titulo) || 'Processo sem título'}</Text>
                   <Text as="div" size="1" color="gray">
                     {r.processos.map(formatarNumeroCNJ).join(', ')} · Cliente: {r.cliente}{r.motivo ? ` (${r.motivo})` : ''}
                     {r.responsavel ? ` · Responsável: ${nomePessoa(r.responsavel)}` : ' · Sem responsável'}

@@ -16,7 +16,7 @@ import { useNavegacao } from '../../api/NavegacaoContext'
 import { enviarJson } from '../../api/rest'
 import { useQueryClient } from '@tanstack/react-query'
 import { useCasos, useClientes, useNomePessoa } from '../../api/consultas'
-import { diasEntreDatas, formatarNomeExibicao, formatarNumeroCNJ, hojeIso } from '../../utils/formatadores'
+import { diasEntreDatas, formatarNomeExibicao, formatarNumeroCNJ, hojeIso, tituloProcesso } from '../../utils/formatadores'
 import { alternarCasoFavorito, ehCasoFavorito, EVENTO_PREFERENCIAS } from '../../utils/listasRapidas'
 import { siglaTribunalPorNumero } from '../../utils/tribunalPorNumero'
 import { useEstreita } from '../../utils/useEstreita'
@@ -420,7 +420,7 @@ export default function ListaCasos({ onAbrir }: { onAbrir: (id: string) => void 
     const adicionais = (c.clientes_adicionais ?? []).map(id => formatarNomeExibicao(nomeCliente(id))).filter(Boolean)
     return (
       <Flex direction="column" gap="3">
-        <Text as="p" size="2" weight="bold">{c.titulo ? formatarNomeExibicao(c.titulo) : '(sem título)'}</Text>
+        <Text as="p" size="2" weight="bold">{c.titulo ? tituloProcesso(c.titulo) : '(sem título)'}</Text>
         <dl className="casos-card-lista">
           <dt>Ação</dt><dd>{c.acao ? formatarClasse(c.acao) : 'Não informada'}</dd>
           <dt>Órgão</dt><dd>{c.foro || 'Não informado'}</dd>
@@ -444,8 +444,8 @@ export default function ListaCasos({ onAbrir }: { onAbrir: (id: string) => void 
   }
   function titulo(c: Caso, naTabela = false) {
     const botao = (
-      <button type="button" className="casos-link casos-titulo" title={naTabela ? undefined : (c.titulo ? formatarNomeExibicao(c.titulo) : undefined)} onClick={() => onAbrir(c.id)}>
-        {c.titulo ? formatarNomeExibicao(c.titulo) : '(sem título)'}
+      <button type="button" className="casos-link casos-titulo" title={naTabela ? undefined : (c.titulo ? tituloProcesso(c.titulo) : undefined)} onClick={() => onAbrir(c.id)}>
+        {c.titulo ? tituloProcesso(c.titulo) : '(sem título)'}
       </button>
     )
     return (
@@ -523,7 +523,7 @@ export default function ListaCasos({ onAbrir }: { onAbrir: (id: string) => void 
     const fav = ehCasoFavorito(c.id)
     return (
       <IconButton variant="ghost" size={grande ? '3' : '1'} color={fav ? 'amber' : 'gray'} aria-pressed={fav}
-        aria-label={fav ? `Remover ${c.titulo || 'processo'} dos favoritos` : `Adicionar ${c.titulo || 'processo'} aos favoritos`}
+        aria-label={fav ? `Remover ${tituloProcesso(c.titulo) || 'processo'} dos favoritos` : `Adicionar ${tituloProcesso(c.titulo) || 'processo'} aos favoritos`}
         onClick={() => favoritar(c.id)}>
         <Star size={16} fill={fav ? 'currentColor' : 'none'} />
       </IconButton>
@@ -531,7 +531,7 @@ export default function ListaCasos({ onAbrir }: { onAbrir: (id: string) => void 
   }
   function menu(c: Caso) {
     const numero = c.processos?.[0]
-    return <AcoesTabela rotulo={c.titulo || 'processo'} acoes={[
+    return <AcoesTabela rotulo={tituloProcesso(c.titulo) || 'processo'} acoes={[
       { texto: 'Ver no painel lateral', executar: () => setAtivoId(c.id) },
       { texto: 'Abrir processo', executar: () => onAbrir(c.id) },
       ...(numero ? [{ texto: 'Consultar no DataJud', executar: () => irPara('processo', { tribunal: siglaTribunalPorNumero(numero) ?? '', numero_processo: numero }) }] : []),
@@ -616,7 +616,7 @@ export default function ListaCasos({ onAbrir }: { onAbrir: (id: string) => void 
             {atrasado(c, hoje) && <Badge color="red" variant="soft">Prazo atrasado</Badge>}
           </Flex>
           <Flex align="start" justify="between" gap="2">
-            <Text size="3" weight="bold">{c.titulo ? formatarNomeExibicao(c.titulo) : '(sem título)'}</Text>
+            <Text size="3" weight="bold">{c.titulo ? tituloProcesso(c.titulo) : '(sem título)'}</Text>
             {estrela(c)}
           </Flex>
           {listaNums.map(n => (
